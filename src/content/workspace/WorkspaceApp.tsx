@@ -1,0 +1,790 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Clock,
+  Indent,
+  Maximize2,
+  Minimize2,
+  Redo2,
+  RotateCcw,
+  Search,
+  Send,
+  Settings,
+  Undo2,
+} from 'lucide-react';
+import type { ProblemRoute } from '../../parsers/problem';
+import { getDraft, getTemplate, saveDraft } from '../../shared/idb';
+import { PREFERENCES_STORAGE_KEY, sanitizePreferences, savePreferences } from '../../shared/preferences';
+import { CUSTOM_WALLPAPER_KEY, loadCustomWallpaper } from '../../shared/storage';
+import { ThemeSceneLayer } from '../../shared/ThemeSceneLayer';
+import { findBuiltinTemplate, resolveTemplateCursor } from '../../shared/templateUtils';
+import { getCfDarkState, getThemeInlineStyle, hasVisualBackdrop, resolveTheme } from '../../shared/themes';
+import type { AutoLoginResult, CodeDraft, Preferences } from '../../shared/types';
+import {
+  fetchSubmitForm,
+  getFallbackLanguages,
+  matchLanguageOption,
+  pollSubmissionRow,
+  submitSolutionWithAutoLogin,
+  type LanguageOption,
+  type SubmitOutcome,
+} from '../submission/SubmissionBridge';
+import { CodeMirrorPane, type CodeMirrorHandle } from './CodeMirrorPane';
+import { EditorSettingsModal } from './EditorSettingsModal';
+
+interface WorkspaceAppProps {
+  route: ProblemRoute;
+  initialPreferences: Preferences;
+  shadowRoot: ShadowRoot;
+  isFullscreen: boolean;
+  onToggleFullscreen: () => void;
+  onSplitRatioChange: (ratio: number) => void;
+}
+
+type DrawerTab = 'verdict' | 'drafts';
+
+export function WorkspaceApp({
+  route,
+  initialPreferences,
+  shadowRoot,
+  isFullscreen,
+  onToggleFullscreen,
+  onSplitRatioChange,
+}: WorkspaceAppProps) {
+  const { problemId } = route;
+  const editorRef = useRef<CodeMirrorHandle | null>(null);
+  const saveTimerRef = useRef<number | null>(null);
+
+  const [prefs, setPrefs] = useState<Preferences>(initialPreferences);
+  const [languages, setLanguages] = useState<LanguageOption[]>(getFallbackLanguages());
+  const [selectedLang, setSelectedLang] = useState<string>(initialPreferences.editor.defaultLanguage);
+  const [loadedDraft, setLoadedDraft] = useState<{
+    code: string;
+    cursorOffset?: number;
+    ready: boolean;
+    draftRecord?: CodeDraft;
+  }>({ code: '', ready: false });
+  const [saveStatus, setSaveStatus] = useState<string>('Ready');
+
+  const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
+  const [drawerTab, setDrawerTab] = useState<DrawerTab>('verdict');
+  const [drawerHeight, setDrawerHeight] = useState<number>(200);
+  const rightPaneContainerRef = useRef<HTMLDivElement | null>(null);
+  const draggingDrawerRef = useRef<boolean>(false);
+
+  const [submitting, setSubmitting] = useState<boolean>(false);
+  const [submitStatusText, setSubmitStatusText] = useState<string>('Submitting to Codeforces...');
+  const [submitOutcome, setSubmitOutcome] = useState<SubmitOutcome | null>(null);
+  const [autoLoginBanner, setAutoLoginBanner] = useState<string | null>(null);
+  const [confirmSubmitOpen, setConfirmSubmitOpen] = useState<boolean>(false);
+  const [confirmResetOpen, setConfirmResetOpen] = useState<boolean>(false);
+  const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
+
+  const [timerRunning, setTimerRunning] = useState<boolean>(false);
+  const [timerSeconds, setTimerSeconds] = useState<number>(0);
+
+  useEffect(() => {
+    if (!timerRunning) return;
+    const id = window.setInterval(() => setTimerSeconds((s) => s + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [timerRunning]);
+
+  const formatTimer = (sec: number) => {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
+
+  const [sysDark, setSysDark] = useState<boolean>(getCfDarkState);
+  const [customWallpaper, setCustomWallpaper] = useState<string | null>(null);
+
+  useEffect(() => {
+    loadCustomWallpaper().then(setCustomWallpaper);
+    if (typeof window.matchMedia === 'function') {
+      const mq = window.matchMedia('(prefers-color-scheme: dark)');
+      const onChange = () => setSysDark(mq.matches);
+      mq.addEventListener?.('change', onChange);
+      return () => mq.removeEventListener?.('change', onChange);
+    }
+  }, []);
+
+  useEffect(() => {
+    const onAuthUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<AutoLoginResult>).detail;
+      if (!detail) return;
+      if (detail.ok) {
+        setAutoLoginBanner(null);
+        fetchSubmitForm(route).then((res) => {
+          if (res.form?.languages?.length) {
+            setLanguages(res.form.languages);
+          }
+        });
+      } else if (!detail.skipped && detail.error) {
+        setAutoLoginBanner(detail.error);
+      }
+    };
+    window.addEventListener('cf-enh-auth-updated', onAuthUpdated);
+    return () => window.removeEventListener('cf-enh-auth-updated', onAuthUpdated);
+  }, [route]);
+
+  useEffect(() => {
+    const onStorageChange = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      area: string,
+    ) => {
+      if (area === 'sync' && changes[PREFERENCES_STORAGE_KEY]) {
+        const next = sanitizePreferences(changes[PREFERENCES_STORAGE_KEY].newValue);
+        setPrefs(next);
+        onSplitRatioChange(next.workspace.splitRatio);
+      }
+      if (area === 'local' && changes[CUSTOM_WALLPAPER_KEY]) {
+        const val = changes[CUSTOM_WALLPAPER_KEY].newValue;
+        setCustomWallpaper(typeof val === 'string' && val.length > 0 ? val : null);
+      }
+    };
+    chrome.storage?.onChanged?.addListener(onStorageChange);
+    const onRuntimeMessage = (
+      message: { type?: string; payload?: unknown },
+      sender: chrome.runtime.MessageSender,
+    ) => {
+      if (sender.id !== chrome.runtime.id) return;
+      if (message?.type === 'CF_PREFS_UPDATED' && message.payload) {
+        const next = sanitizePreferences(message.payload);
+        setPrefs(next);
+        onSplitRatioChange(next.workspace.splitRatio);
+      }
+    };
+    chrome.runtime?.onMessage?.addListener(onRuntimeMessage);
+    return () => {
+      chrome.storage?.onChanged?.removeListener(onStorageChange);
+      chrome.runtime?.onMessage?.removeListener(onRuntimeMessage);
+    };
+  }, [onSplitRatioChange]);
+
+  useEffect(() => {
+    const onMouseMove = (e: MouseEvent) => {
+      if (!draggingDrawerRef.current || !rightPaneContainerRef.current) return;
+      const rect = rightPaneContainerRef.current.getBoundingClientRect();
+      const statusBarH = prefs.workspace.showStatusBar ? 28 : 0;
+      const nextH = rect.bottom - statusBarH - e.clientY;
+      setDrawerHeight(Math.max(100, Math.min(rect.height - 140, nextH)));
+    };
+    const onMouseUp = () => {
+      if (!draggingDrawerRef.current) return;
+      draggingDrawerRef.current = false;
+      document.body.style.userSelect = '';
+    };
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+    };
+  }, [prefs.workspace.showStatusBar]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const [draft, formResult] = await Promise.all([
+        getDraft(problemId),
+        fetchSubmitForm(route),
+      ]);
+
+      if (cancelled) return;
+
+      const available = formResult.form?.languages?.length
+        ? formResult.form.languages
+        : getFallbackLanguages();
+      setLanguages(available);
+
+      if (draft) {
+        const matched = matchLanguageOption(available, draft.language);
+        setSelectedLang(matched.label);
+        setLoadedDraft({
+          code: draft.code,
+          ready: true,
+          draftRecord: draft,
+        });
+        setSaveStatus('Restored local draft');
+      } else {
+        const matched = matchLanguageOption(available, initialPreferences.editor.defaultLanguage);
+        const lang = matched.label;
+        const customTpl =
+          (await getTemplate(lang)) ??
+          (await getTemplate(initialPreferences.editor.defaultLanguage));
+        const rawTpl = customTpl?.code ?? findBuiltinTemplate(lang);
+        const resolved = resolveTemplateCursor(rawTpl);
+        setSelectedLang(lang);
+        setLoadedDraft({
+          code: resolved.code,
+          cursorOffset: resolved.cursorOffset,
+          ready: true,
+        });
+        setSaveStatus('New draft from template');
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [problemId, route, initialPreferences.editor.defaultLanguage]);
+
+  const handleCodeChange = useCallback(
+    (code: string) => {
+      setSaveStatus('Unsaved...');
+      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = window.setTimeout(async () => {
+        const saved = await saveDraft(problemId, selectedLang, code, false);
+        setLoadedDraft((prev) => ({ ...prev, draftRecord: saved }));
+        setSaveStatus(
+          `Saved ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
+        );
+      }, 500);
+    },
+    [problemId, selectedLang],
+  );
+
+  const handleManualSave = useCallback(async () => {
+    const code = editorRef.current?.getValue() ?? '';
+    const saved = await saveDraft(problemId, selectedLang, code, true);
+    setLoadedDraft((prev) => ({ ...prev, draftRecord: saved }));
+    setSaveStatus('Snapshot saved');
+  }, [problemId, selectedLang]);
+
+  const executeSubmit = useCallback(async () => {
+    setConfirmSubmitOpen(false);
+    const code = editorRef.current?.getValue() ?? '';
+    if (!code.trim()) return;
+
+    await saveDraft(problemId, selectedLang, code, true);
+    setSubmitting(true);
+    setSubmitStatusText('Submitting to Codeforces...');
+    setDrawerOpen(true);
+    setDrawerTab('verdict');
+
+    const outcome = await submitSolutionWithAutoLogin(route, selectedLang, code, {
+      onStatus: (msg) => setSubmitStatusText(msg),
+    });
+    if (!outcome.ok) {
+      navigator.clipboard.writeText(code).catch(() => {});
+      if (outcome.autoLoginError) {
+        setAutoLoginBanner(outcome.autoLoginError);
+      }
+    } else {
+      setAutoLoginBanner(null);
+    }
+    setSubmitOutcome(outcome);
+    setSubmitting(false);
+
+    if (outcome.ok && outcome.submissionId && outcome.verdict === 'PENDING') {
+      const sid = outcome.submissionId;
+      let attempts = 0;
+      const pollTimer = window.setInterval(async () => {
+        attempts++;
+        const latest = await pollSubmissionRow(route, sid);
+        if (!latest) {
+          if (attempts >= 15) window.clearInterval(pollTimer);
+          return;
+        }
+        setSubmitOutcome((prev) =>
+          prev
+            ? {
+                ...prev,
+                verdict: latest.verdict,
+                verdictText: latest.verdictText,
+                message: latest.pending
+                  ? `Judging (#${sid}) — ${latest.verdictText}`
+                  : `Verdict: ${latest.verdictText}${latest.timeText ? ` (${latest.timeText})` : ''}`,
+              }
+            : prev,
+        );
+        if (!latest.pending || attempts >= 15) {
+          window.clearInterval(pollTimer);
+        }
+      }, 2000);
+    }
+  }, [problemId, route, selectedLang]);
+
+  const handleSubmitShortcut = useCallback(() => {
+    if (prefs.shortcuts.confirmSubmitShortcut) {
+      setConfirmSubmitOpen(true);
+    } else {
+      executeSubmit();
+    }
+  }, [prefs.shortcuts.confirmSubmitShortcut, executeSubmit]);
+
+  const handleResetToTemplate = async () => {
+    setConfirmResetOpen(false);
+    const customTpl = await getTemplate(selectedLang);
+    const rawTpl = customTpl?.code ?? findBuiltinTemplate(selectedLang);
+    const resolved = resolveTemplateCursor(rawTpl);
+    editorRef.current?.setValue(resolved.code, resolved.cursorOffset);
+    await saveDraft(problemId, selectedLang, resolved.code, true);
+    setSaveStatus('Reset to template');
+  };
+
+  const handleUpdatePreferences = async (next: Preferences) => {
+    const saved = await savePreferences(next);
+    setPrefs(saved);
+    onSplitRatioChange(saved.workspace.splitRatio);
+  };
+
+  const activeTheme = resolveTheme(prefs.editor.theme, sysDark);
+  const backdropActive = hasVisualBackdrop(activeTheme, customWallpaper);
+  const hasHostBgLayer = prefs.features.customThemes;
+  const themeStyle = getThemeInlineStyle(activeTheme, prefs.editor.panelOpacity, customWallpaper);
+
+  const ui = {
+    root: backdropActive
+      ? hasHostBgLayer
+        ? 'bg-transparent text-[var(--cf-text-primary)]'
+        : 'bg-[var(--cf-bg-page)] text-[var(--cf-text-primary)]'
+      : 'bg-[var(--cf-bg-page)] text-[var(--cf-text-primary)]',
+    cardShell: backdropActive
+      ? 'rounded-xl border border-[var(--cf-glow-border)] bg-[var(--cf-bg-surface-glass)] backdrop-blur-md shadow-xl overflow-hidden'
+      : 'overflow-hidden',
+    bar: backdropActive
+      ? 'border-[var(--cf-border)] bg-transparent text-[var(--cf-text-primary)]'
+      : 'border-[var(--cf-border)] bg-[var(--cf-bg-surface)] text-[var(--cf-text-primary)]',
+    editorArea: backdropActive ? 'bg-transparent' : '',
+    input: 'border-[var(--cf-border)] bg-[var(--cf-bg-page-glass)] text-[var(--cf-text-primary)]',
+    btn: 'bg-[var(--cf-bg-muted)] text-[var(--cf-text-primary)] hover:bg-[var(--cf-bg-hover)]',
+    iconBtn: 'text-[var(--cf-text-muted)] hover:bg-[var(--cf-bg-muted)] hover:text-[var(--cf-text-heading)]',
+    muted: 'text-[var(--cf-text-muted)]',
+    tabActive: 'bg-[var(--cf-bg-muted)] text-[var(--cf-success)] font-semibold',
+    modal: 'border-[var(--cf-border)] bg-[var(--cf-bg-surface)] text-[var(--cf-text-primary)]',
+  };
+
+  return (
+    <div
+      ref={rightPaneContainerRef}
+      style={{
+        ...themeStyle,
+        ...(!hasHostBgLayer && activeTheme.pageBgCss ? { background: activeTheme.pageBgCss } : {}),
+      }}
+      className={`relative flex h-full w-full flex-col overflow-hidden ${backdropActive ? 'gap-2.5' : ''} ${ui.root}`}
+    >
+      {!hasHostBgLayer && (
+        <ThemeSceneLayer
+          scene={activeTheme.scene}
+          animations={prefs.editor.themeAnimations}
+          customWallpaper={customWallpaper}
+        />
+      )}
+      <div className={`relative z-10 flex min-h-0 flex-1 flex-col ${ui.cardShell}`}>
+        {autoLoginBanner && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--cf-danger)] bg-[var(--cf-danger-bg)] px-3 py-1.5 text-[11px] text-[var(--cf-danger)]">
+            <span>Auto-login failed: {autoLoginBanner}</span>
+            <div className="flex items-center gap-2.5">
+              <a href="/enter" className="underline">
+                Sign in manually
+              </a>
+              <button
+                type="button"
+                onClick={() => chrome.runtime?.sendMessage?.({ type: 'OPEN_OPTIONS' })}
+                className="underline"
+              >
+                Settings
+              </button>
+              <button
+                type="button"
+                onClick={() => setAutoLoginBanner(null)}
+                aria-label="Dismiss auto-login error"
+                className="opacity-80 hover:opacity-100"
+              >
+                ×
+              </button>
+            </div>
+          </div>
+        )}
+        {prefs.workspace.showToolbar && (
+          <div className={`flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2 text-xs ${ui.bar}`}>
+            <div className="flex items-center gap-1.5">
+              <select
+                aria-label="Language"
+                value={selectedLang}
+                onChange={(e) => setSelectedLang(e.target.value)}
+                className={`max-w-[190px] truncate rounded border px-2 py-1 text-xs ${ui.input}`}
+              >
+                {languages.map((l) => (
+                  <option key={l.value} value={l.label}>
+                    {l.label}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Font size"
+                value={prefs.editor.fontSizePx}
+                onChange={(e) =>
+                  handleUpdatePreferences({
+                    ...prefs,
+                    editor: { ...prefs.editor, fontSizePx: Number(e.target.value) },
+                  })
+                }
+                className={`rounded border px-1.5 py-1 text-xs ${ui.input}`}
+              >
+                {[12, 13, 14, 15, 16, 18, 20].map((sz) => (
+                  <option key={sz} value={sz}>
+                    {sz}px
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                title="Undo"
+                onClick={() => editorRef.current?.triggerUndo()}
+                className={`rounded p-1.5 ${ui.iconBtn}`}
+              >
+                <Undo2 className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                title="Redo"
+                onClick={() => editorRef.current?.triggerRedo()}
+                className={`rounded p-1.5 ${ui.iconBtn}`}
+              >
+                <Redo2 className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                title="Indent"
+                onClick={() => editorRef.current?.triggerIndent()}
+                className={`rounded p-1.5 ${ui.iconBtn}`}
+              >
+                <Indent className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                title="Search"
+                onClick={() => editorRef.current?.triggerSearch()}
+                className={`rounded p-1.5 ${ui.iconBtn}`}
+              >
+                <Search className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                title="Reset to template"
+                onClick={() => setConfirmResetOpen(true)}
+                className={`rounded p-1.5 ${ui.iconBtn} hover:text-[var(--cf-danger)]`}
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                title="Stopwatch (Click to start/pause, double-click to reset)"
+                onClick={() => setTimerRunning((r) => !r)}
+                onDoubleClick={() => {
+                  setTimerRunning(false);
+                  setTimerSeconds(0);
+                }}
+                className={`inline-flex items-center gap-1 rounded border px-2 py-1 font-mono text-[11px] ${
+                  timerRunning
+                    ? 'border-[var(--cf-accent)] bg-[var(--cf-bg-muted)] text-[var(--cf-link-hover)]'
+                    : `${ui.input} ${ui.muted}`
+                }`}
+              >
+                <Clock className="h-3 w-3" />
+                {formatTimer(timerSeconds)}
+              </button>
+              <button
+                type="button"
+                title="Editor settings"
+                onClick={() => setSettingsOpen(true)}
+                className={`rounded p-1.5 ${ui.iconBtn}`}
+              >
+                <Settings className="h-3.5 w-3.5" />
+              </button>
+              {prefs.features.focusMode && (
+                <button
+                  type="button"
+                  title={isFullscreen ? 'Exit full-screen' : 'Full-screen editor'}
+                  onClick={onToggleFullscreen}
+                  className={`rounded p-1.5 ${ui.iconBtn}`}
+                >
+                  {isFullscreen ? (
+                    <Minimize2 className="h-3.5 w-3.5" />
+                  ) : (
+                    <Maximize2 className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={executeSubmit}
+                className="inline-flex items-center gap-1.5 rounded bg-[var(--cf-accent)] px-3 py-1 font-medium text-[var(--cf-accent-text)] hover:opacity-90 disabled:opacity-50"
+              >
+                <Send className="h-3.5 w-3.5" />
+                {submitting ? 'Submitting...' : 'Submit'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className={`relative z-10 min-h-0 flex-1 ${ui.editorArea}`}>
+          {loadedDraft.ready ? (
+            <CodeMirrorPane
+              ref={editorRef}
+              initialCode={loadedDraft.code}
+              initialCursorOffset={loadedDraft.cursorOffset}
+              language={selectedLang}
+              theme={activeTheme}
+              hasBackdrop={backdropActive}
+              editorSettings={prefs.editor}
+              shortcuts={prefs.shortcuts}
+              shadowRoot={shadowRoot}
+              onChange={handleCodeChange}
+              onSaveShortcut={handleManualSave}
+              onSubmitShortcut={handleSubmitShortcut}
+              onToggleFullscreen={onToggleFullscreen}
+              onOpenSettings={() => setSettingsOpen(true)}
+            />
+          ) : (
+            <div className={`p-4 text-xs ${ui.muted}`}>Loading editor...</div>
+          )}
+        </div>
+      </div>
+
+      {drawerOpen && (
+        <div
+          className={`relative z-10 flex shrink-0 flex-col text-xs ${backdropActive ? ui.cardShell : `border-t ${ui.bar}`}`}
+          style={{ height: `${drawerHeight}px` }}
+        >
+          <div
+            role="separator"
+            aria-orientation="horizontal"
+            title="Drag up or down to resize"
+            onMouseDown={() => {
+              draggingDrawerRef.current = true;
+              document.body.style.userSelect = 'none';
+            }}
+            className="h-1.5 w-full shrink-0 cursor-row-resize transition hover:bg-[var(--cf-border-subtle)]"
+          />
+          <div className="flex shrink-0 items-center justify-between border-b border-[var(--cf-border)] px-3 py-1.5">
+            <div className="flex gap-2">
+              {(['verdict', 'drafts'] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setDrawerTab(t)}
+                  className={`rounded px-2 py-0.5 capitalize ${
+                    drawerTab === t ? ui.tabActive : ui.muted
+                  }`}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(false)}
+              className={ui.muted}
+            >
+              Close
+            </button>
+          </div>
+
+          <div className="min-h-0 flex-1 overflow-y-auto p-3.5">
+            {drawerTab === 'verdict' && (
+              <div>
+                {submitting && <div className="text-[var(--cf-warning)]">{submitStatusText}</div>}
+                {!submitting && submitOutcome && (
+                  <div className="space-y-2">
+                    <div
+                      className={
+                        submitOutcome.verdict === 'ACCEPTED'
+                          ? 'font-semibold text-[var(--cf-success)]'
+                          : submitOutcome.verdict === 'PENDING'
+                            ? 'font-semibold text-[var(--cf-warning)]'
+                            : submitOutcome.ok
+                              ? 'font-semibold text-[var(--cf-danger)]'
+                              : 'text-[var(--cf-danger)]'
+                      }
+                    >
+                      {submitOutcome.message}
+                    </div>
+                    <div className="flex flex-wrap gap-3">
+                      {submitOutcome.resultUrl && (
+                        <a
+                          href={submitOutcome.resultUrl}
+                          className="inline-block text-[var(--cf-link-hover)] underline"
+                        >
+                          Open Submission Details
+                        </a>
+                      )}
+                      <a
+                        href={route.myStatusUrl}
+                        className="inline-block text-[var(--cf-link-hover)] underline"
+                      >
+                        My Submissions
+                      </a>
+                      {!submitOutcome.ok && (
+                        <a
+                          href={submitOutcome.fallbackUrl}
+                          className="inline-block text-[var(--cf-link-hover)] underline"
+                        >
+                          Open Native Submit Page
+                        </a>
+                      )}
+                      {submitOutcome.sessionExpired && (
+                        <>
+                          <a href="/enter" className="inline-block text-[var(--cf-link-hover)] underline">
+                            Go to Codeforces Login
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => chrome.runtime?.sendMessage?.({ type: 'OPEN_OPTIONS' })}
+                            className="inline-block text-[var(--cf-link-hover)] underline"
+                          >
+                            Auto-Login Settings
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )}
+                {!submitting && !submitOutcome && (
+                  <div className={ui.muted}>Click Submit to send your code to Codeforces.</div>
+                )}
+              </div>
+            )}
+
+            {drawerTab === 'drafts' && (
+              <div className="space-y-1.5">
+                {(loadedDraft.draftRecord?.versions ?? []).map((v, idx) => (
+                  <div
+                    key={idx}
+                    className={`flex items-center justify-between rounded border px-2.5 py-1.5 ${ui.input}`}
+                  >
+                    <span>
+                      {v.language} — {new Date(v.savedAt).toLocaleString()}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => editorRef.current?.setValue(v.code)}
+                      className={`rounded px-2 py-0.5 ${ui.btn}`}
+                    >
+                      Restore
+                    </button>
+                  </div>
+                ))}
+                {(loadedDraft.draftRecord?.versions ?? []).length === 0 && (
+                  <div className={ui.muted}>
+                    No snapshots yet. Press {prefs.shortcuts.saveDraft} to create one.
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {prefs.workspace.showStatusBar && (
+        <div
+          className={`relative z-10 flex items-center justify-between px-3 py-1 text-[11px] ${
+            backdropActive
+              ? 'rounded-xl border border-[var(--cf-glow-border)] bg-[var(--cf-bg-surface-glass)] backdrop-blur-md'
+              : `border-t ${ui.bar}`
+          } ${ui.muted}`}
+        >
+          <div className="flex items-center gap-3">
+            <span>Problem {problemId}</span>
+            <span>{saveStatus}</span>
+          </div>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setDrawerOpen(true);
+                setDrawerTab('verdict');
+              }}
+              className="hover:underline"
+            >
+              Verdict
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setDrawerOpen(true);
+                setDrawerTab('drafts');
+              }}
+              className="hover:underline"
+            >
+              Drafts
+            </button>
+          </div>
+        </div>
+      )}
+
+      {confirmSubmitOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
+          <div className={`w-80 rounded-lg border p-4 text-xs shadow-xl ${ui.modal}`}>
+            <h3 className="mb-2 text-sm font-semibold">Submit to Codeforces?</h3>
+            <p className={`mb-4 ${ui.muted}`}>
+              Submit current <strong>{selectedLang}</strong> code for Problem {problemId}.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmSubmitOpen(false)}
+                className={`rounded px-3 py-1.5 ${ui.btn}`}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={executeSubmit}
+                className="rounded bg-[var(--cf-accent)] px-3 py-1.5 font-medium text-[var(--cf-accent-text)]"
+              >
+                Confirm Submit
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirmResetOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
+          <div className={`w-80 rounded-lg border p-4 text-xs shadow-xl ${ui.modal}`}>
+            <h3 className="mb-2 text-sm font-semibold">Reset Editor?</h3>
+            <p className={`mb-4 ${ui.muted}`}>
+              Replace current editor contents with your {selectedLang} template? A snapshot will be
+              saved first.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmResetOpen(false)}
+                className={`rounded px-3 py-1.5 ${ui.btn}`}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleResetToTemplate}
+                className="rounded bg-[var(--cf-danger)] px-3 py-1.5 font-medium text-white"
+              >
+                Reset
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <EditorSettingsModal
+        isOpen={settingsOpen}
+        preferences={prefs}
+        customWallpaper={customWallpaper}
+        availableLanguages={languages.map((l) => l.label)}
+        currentLanguage={selectedLang}
+        onClose={() => setSettingsOpen(false)}
+        onUpdatePreferences={handleUpdatePreferences}
+        onWallpaperChange={setCustomWallpaper}
+      />
+    </div>
+  );
+}
