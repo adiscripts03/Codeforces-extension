@@ -188,10 +188,12 @@ export const CodeMirrorPane = forwardRef<CodeMirrorHandle, CodeMirrorPaneProps>(
           },
           '.cm-content': {
             fontFamily: opts.fontFamily,
+            fontSize: `${opts.fontSizePx}px`,
             lineHeight: String(opts.lineHeight),
           },
           '.cm-gutters': {
             fontFamily: opts.fontFamily,
+            fontSize: `${opts.fontSizePx}px`,
           },
         }),
       ];

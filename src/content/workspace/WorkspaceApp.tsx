@@ -470,13 +470,13 @@ export function WorkspaceApp({
           </div>
         )}
         {prefs.workspace.showToolbar && (
-          <div className={`flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2 text-xs ${ui.bar}`}>
-            <div className="flex items-center gap-1.5">
+          <div className={`flex flex-wrap items-center justify-between gap-2 border-b px-3.5 py-2.5 text-sm ${ui.bar}`}>
+            <div className="flex items-center gap-2">
               <select
                 aria-label="Language"
                 value={selectedLang}
                 onChange={(e) => setSelectedLang(e.target.value)}
-                className={`max-w-[180px] truncate rounded border px-2 py-1 text-xs ${ui.input}`}
+                className={`max-w-[200px] truncate rounded border px-2.5 py-1.5 text-sm ${ui.input}`}
               >
                 {languages.map((l) => (
                   <option key={l.value} value={l.label}>
@@ -494,9 +494,9 @@ export function WorkspaceApp({
                     editor: { ...prefs.editor, fontSizePx: Number(e.target.value) },
                   })
                 }
-                className={`rounded border px-1.5 py-1 text-xs ${ui.input}`}
+                className={`rounded border px-2 py-1.5 text-sm ${ui.input}`}
               >
-                {[12, 13, 14, 15, 16, 18, 20].map((sz) => (
+                {[13, 14, 15, 16, 17, 18, 20, 22, 24].map((sz) => (
                   <option key={sz} value={sz}>
                     {sz}px
                   </option>
@@ -509,7 +509,7 @@ export function WorkspaceApp({
                 onClick={() => editorRef.current?.triggerUndo()}
                 className={`rounded p-1.5 ${ui.iconBtn}`}
               >
-                <Undo2 className="h-3.5 w-3.5" />
+                <Undo2 className="h-4 w-4" />
               </button>
               <button
                 type="button"
@@ -517,7 +517,7 @@ export function WorkspaceApp({
                 onClick={() => editorRef.current?.triggerRedo()}
                 className={`rounded p-1.5 ${ui.iconBtn}`}
               >
-                <Redo2 className="h-3.5 w-3.5" />
+                <Redo2 className="h-4 w-4" />
               </button>
               <button
                 type="button"
@@ -525,7 +525,7 @@ export function WorkspaceApp({
                 onClick={() => editorRef.current?.triggerIndent()}
                 className={`rounded p-1.5 ${ui.iconBtn}`}
               >
-                <Indent className="h-3.5 w-3.5" />
+                <Indent className="h-4 w-4" />
               </button>
               <button
                 type="button"
@@ -533,7 +533,7 @@ export function WorkspaceApp({
                 onClick={() => editorRef.current?.triggerSearch()}
                 className={`rounded p-1.5 ${ui.iconBtn}`}
               >
-                <Search className="h-3.5 w-3.5" />
+                <Search className="h-4 w-4" />
               </button>
               <button
                 type="button"
@@ -541,11 +541,11 @@ export function WorkspaceApp({
                 onClick={() => setConfirmResetOpen(true)}
                 className={`rounded p-1.5 ${ui.iconBtn} hover:text-[var(--cf-danger)]`}
               >
-                <RotateCcw className="h-3.5 w-3.5" />
+                <RotateCcw className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 title="Stopwatch (Click to start/pause, double-click to reset)"
@@ -554,13 +554,13 @@ export function WorkspaceApp({
                   setTimerRunning(false);
                   setTimerSeconds(0);
                 }}
-                className={`inline-flex items-center gap-1 rounded border px-2 py-1 font-mono text-[11px] ${
+                className={`inline-flex items-center gap-1.5 rounded border px-2.5 py-1.5 font-mono text-xs ${
                   timerRunning
                     ? 'border-[var(--cf-accent)] bg-[var(--cf-bg-muted)] text-[var(--cf-link-hover)]'
                     : `${ui.input} ${ui.muted}`
                 }`}
               >
-                <Clock className="h-3 w-3" />
+                <Clock className="h-3.5 w-3.5" />
                 {formatTimer(timerSeconds)}
               </button>
               <button
@@ -569,7 +569,7 @@ export function WorkspaceApp({
                 onClick={() => setSettingsOpen(true)}
                 className={`rounded p-1.5 ${ui.iconBtn}`}
               >
-                <Settings className="h-3.5 w-3.5" />
+                <Settings className="h-4 w-4" />
               </button>
               {prefs.features.focusMode && (
                 <button
@@ -579,9 +579,9 @@ export function WorkspaceApp({
                   className={`rounded p-1.5 ${ui.iconBtn}`}
                 >
                   {isFullscreen ? (
-                    <Minimize2 className="h-3.5 w-3.5" />
+                    <Minimize2 className="h-4 w-4" />
                   ) : (
-                    <Maximize2 className="h-3.5 w-3.5" />
+                    <Maximize2 className="h-4 w-4" />
                   )}
                 </button>
               )}
@@ -590,18 +590,18 @@ export function WorkspaceApp({
                 disabled={running}
                 onClick={executeRun}
                 title="Run against sample/custom input"
-                className={`inline-flex items-center gap-1 rounded px-2.5 py-1 font-medium disabled:opacity-50 ${ui.btn}`}
+                className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 font-medium disabled:opacity-50 ${ui.btn}`}
               >
-                <Play className="h-3.5 w-3.5 text-[var(--cf-link-hover)]" />
+                <Play className="h-4 w-4 text-[var(--cf-link-hover)]" />
                 {running ? 'Running...' : 'Run'}
               </button>
               <button
                 type="button"
                 disabled={submitting}
                 onClick={executeSubmit}
-                className="inline-flex items-center gap-1.5 rounded bg-[var(--cf-accent)] px-3 py-1 font-medium text-[var(--cf-accent-text)] hover:opacity-90 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded bg-[var(--cf-accent)] px-3.5 py-1.5 font-medium text-[var(--cf-accent-text)] hover:opacity-90 disabled:opacity-50"
               >
-                <Send className="h-3.5 w-3.5" />
+                <Send className="h-4 w-4" />
                 {submitting ? 'Submitting...' : 'Submit'}
               </button>
             </div>
@@ -635,7 +635,7 @@ export function WorkspaceApp({
 
       {drawerOpen && (
         <div
-          className={`relative z-10 flex shrink-0 flex-col text-xs ${backdropActive ? ui.cardShell : `border-t ${ui.bar}`}`}
+          className={`relative z-10 flex shrink-0 flex-col text-sm ${backdropActive ? ui.cardShell : `border-t ${ui.bar}`}`}
           style={{ height: `${drawerHeight}px` }}
         >
           <div
@@ -948,7 +948,7 @@ export function WorkspaceApp({
 
       {prefs.workspace.showStatusBar && (
         <div
-          className={`relative z-10 flex items-center justify-between px-3 py-1 text-[11px] ${
+          className={`relative z-10 flex items-center justify-between px-3.5 py-1.5 text-xs ${
             backdropActive
               ? 'rounded-xl border border-[var(--cf-glow-border)] bg-[var(--cf-bg-surface-glass)] backdrop-blur-md'
               : `border-t ${ui.bar}`

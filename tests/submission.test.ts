@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseProblemRoute } from '../src/parsers/problem';
 import {
+  computeCodeforcesTta,
   mapCfVerdictText,
   matchLanguageOption,
   parseLatestSubmissionFromStatusHtml,
@@ -9,10 +10,10 @@ import {
 } from '../src/content/submission/SubmissionBridge';
 
 describe('Codeforces SubmissionBridge', () => {
-  it('parses Codeforces submit form and matches languages', () => {
+  it('parses Codeforces submit form, resolves query action against submitPageUrl, and matches languages', () => {
     const route = parseProblemRoute('/contest/1950/problem/A')!;
     const html = `
-      <form class="submit-form" method="post" action="/contest/1950/submit?csrf_token=xyz" enctype="multipart/form-data">
+      <form class="submit-form" method="post" action="?csrf_token=xyz" enctype="multipart/form-data">
         <input type="hidden" name="csrf_token" value="xyz" />
         <input type="hidden" name="action" value="submitSolutionFormSubmitted" />
         <select name="submittedProblemIndex"><option value="A">A</option></select>
@@ -25,12 +26,16 @@ describe('Codeforces SubmissionBridge', () => {
         <input type="file" name="sourceFile" />
       </form>
     `;
-    const form = parseSubmitFormHtml(html, route);
+    const form = parseSubmitFormHtml(html, route, 'https://codeforces.com/contest/1950/submit');
     expect(form).not.toBeNull();
     expect(form?.csrfToken).toBe('xyz');
+    expect(new URL(form!.action, form!.submitPageUrl).toString()).toBe(
+      'https://codeforces.com/contest/1950/submit?csrf_token=xyz',
+    );
     expect(form?.languages.length).toBe(3);
     expect(matchLanguageOption(form!.languages, 'C++20').value).toBe('89');
     expect(matchLanguageOption(form!.languages, 'Python 3').value).toBe('31');
+    expect(computeCodeforcesTta('samplecookie')).toMatch(/^\d+$/);
   });
 
   it('parses status row verdicts', () => {

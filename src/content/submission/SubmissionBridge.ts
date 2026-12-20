@@ -1,4 +1,5 @@
 import type { ProblemRoute } from '../../parsers/problem';
+import { detectCaptchaInHtml } from '../../shared/loginParser';
 import type {
   AutoLoginErrorCode,
   AutoLoginReason,
@@ -13,6 +14,7 @@ export interface LanguageOption {
 
 export interface DiscoveredSubmitForm {
   action: string;
+  submitPageUrl: string;
   method: string;
   hiddenFields: Record<string, string>;
   csrfToken: string | null;
@@ -38,14 +40,14 @@ export interface SubmitOutcome {
 }
 
 const FALLBACK_LANGUAGES: LanguageOption[] = [
-  { value: 'C++20', label: 'GNU G++20 13.2 (64 bit)' },
-  { value: 'C++23', label: 'GNU G++23 14.2 (64 bit)' },
-  { value: 'C++17', label: 'GNU G++17 7.3.0' },
-  { value: 'Python 3', label: 'Python 3.8.10' },
-  { value: 'PyPy 3', label: 'PyPy 3-64 (7.3.15)' },
-  { value: 'Java 21', label: 'Java 21 64bit' },
-  { value: 'Rust', label: 'Rust 1.75.0 (2021)' },
-  { value: 'Node.js', label: 'Node.js 15.8.0' },
+  { value: '89', label: 'GNU G++20 13.2 (64 bit)' },
+  { value: '91', label: 'GNU G++23 14.2 (64 bit)' },
+  { value: '54', label: 'GNU G++17 7.3.0' },
+  { value: '31', label: 'Python 3.8.10' },
+  { value: '70', label: 'PyPy 3-64 (7.3.15)' },
+  { value: '87', label: 'Java 21 64bit' },
+  { value: '75', label: 'Rust 1.75.0 (2021)' },
+  { value: '55', label: 'Node.js 15.8.0' },
 ];
 
 export function getFallbackLanguages(): LanguageOption[] {
@@ -105,12 +107,50 @@ export function matchLanguageOption(
   return languages[0] ?? FALLBACK_LANGUAGES[0];
 }
 
-export function parseSubmitFormHtml(html: string, route: ProblemRoute): DiscoveredSubmitForm | null {
+function readCookieValue(name: string): string | null {
+  try {
+    const parts = document.cookie.split(';');
+    for (const part of parts) {
+      const idx = part.indexOf('=');
+      if (idx === -1) continue;
+      const k = part.slice(0, idx).trim();
+      if (k === name) {
+        return decodeURIComponent(part.slice(idx + 1).trim());
+      }
+    }
+  } catch {
+    // ignore cookie errors
+  }
+  return null;
+}
+
+export function computeCodeforcesTta(cookieVal: string): string {
+  let res = 0;
+  for (let i = 0; i < cookieVal.length; i++) {
+    res = (res + (i + 1) * (i + 2) * cookieVal.charCodeAt(i)) % 1009;
+    if (i % 3 === 0) res++;
+    if (i % 2 === 0) res *= 2;
+    if (i > 0) res -= Math.floor(cookieVal.charCodeAt(Math.floor(i / 2)) / 2) * (res % 5);
+    while (res < 0) res += 1009;
+    while (res >= 1009) res -= 1009;
+  }
+  return String(res);
+}
+
+export function parseSubmitFormHtml(
+  html: string,
+  route: ProblemRoute,
+  submitPageUrl?: string,
+): DiscoveredSubmitForm | null {
   const doc = new DOMParser().parseFromString(html, 'text/html');
   const form =
     doc.querySelector<HTMLFormElement>('form.submit-form') ??
-    doc.querySelector<HTMLFormElement>('form[action*="submit"]') ??
-    doc.querySelector<HTMLFormElement>('form[method="post"]');
+    Array.from(doc.querySelectorAll<HTMLFormElement>('form')).find(
+      (f) =>
+        Boolean(f.querySelector('select[name="programTypeId"]')) ||
+        Boolean(f.querySelector('textarea[name="source"]')),
+    ) ??
+    null;
   if (!form) return null;
 
   const hiddenFields: Record<string, string> = {};
@@ -122,6 +162,9 @@ export function parseSubmitFormHtml(html: string, route: ProblemRoute): Discover
   const metaCsrf = doc.querySelector<HTMLMetaElement>('meta[name="X-Csrf-Token"]')?.content;
   if (!hiddenFields['csrf_token'] && metaCsrf) {
     hiddenFields['csrf_token'] = metaCsrf;
+  }
+  if (!hiddenFields['action']) {
+    hiddenFields['action'] = 'submitSolutionFormSubmitted';
   }
 
   const langSelect =
@@ -145,8 +188,15 @@ export function parseSubmitFormHtml(html: string, route: ProblemRoute): Discover
     .filter((o) => o.value)
     .map((o) => ({ value: o.value, label: o.textContent?.trim() || o.value }));
 
+  const resolvedPageUrl =
+    submitPageUrl ||
+    (typeof window !== 'undefined'
+      ? new URL(route.submitUrl, window.location.origin).toString()
+      : `https://codeforces.com${route.submitUrl}`);
+
   return {
-    action: form.getAttribute('action') || `${route.submitUrl}?csrf_token=${hiddenFields['csrf_token'] ?? ''}`,
+    action: form.getAttribute('action') || `?csrf_token=${hiddenFields['csrf_token'] ?? ''}`,
+    submitPageUrl: resolvedPageUrl,
     method: (form.getAttribute('method') || 'POST').toUpperCase(),
     hiddenFields,
     csrfToken: hiddenFields['csrf_token'] ?? null,
@@ -218,24 +268,47 @@ export function parseLatestSubmissionFromStatusHtml(html: string): {
   };
 }
 
+async function tryFetchSubmitUrl(
+  url: string,
+  route: ProblemRoute,
+): Promise<{
+  form: DiscoveredSubmitForm | null;
+  sessionExpired: boolean;
+  hasCaptcha: boolean;
+}> {
+  const res = await fetch(url, {
+    credentials: 'same-origin',
+    cache: 'no-store',
+  });
+  if (res.status === 404 || res.url.includes('/enter')) {
+    return { form: null, sessionExpired: true, hasCaptcha: false };
+  }
+  const html = await res.text();
+  if (html.includes('name="handleOrEmail"') && html.includes('name="password"')) {
+    return { form: null, sessionExpired: true, hasCaptcha: false };
+  }
+  if (detectCaptchaInHtml(html)) {
+    return { form: null, sessionExpired: false, hasCaptcha: true };
+  }
+  const resolvedPageUrl = res.url || new URL(url, window.location.origin).toString();
+  const form = parseSubmitFormHtml(html, route, resolvedPageUrl);
+  return { form, sessionExpired: false, hasCaptcha: false };
+}
+
 export async function fetchSubmitForm(route: ProblemRoute): Promise<{
   form: DiscoveredSubmitForm | null;
   sessionExpired: boolean;
+  hasCaptcha?: boolean;
 }> {
   try {
-    const res = await fetch(route.submitUrl, {
-      credentials: 'same-origin',
-      cache: 'no-store',
-    });
-    if (res.status === 404 || res.url.includes('/enter')) {
-      return { form: null, sessionExpired: true };
+    const primary = await tryFetchSubmitUrl(route.submitUrl, route);
+    if (primary.form || primary.sessionExpired || primary.hasCaptcha) {
+      return primary;
     }
-    const html = await res.text();
-    if (html.includes('name="handleOrEmail"') && html.includes('name="password"')) {
-      return { form: null, sessionExpired: true };
+    if (!route.isGym && route.submitUrl !== '/problemset/submit') {
+      return await tryFetchSubmitUrl('/problemset/submit', route);
     }
-    const form = parseSubmitFormHtml(html, route);
-    return { form, sessionExpired: false };
+    return primary;
   } catch {
     return { form: null, sessionExpired: false };
   }
@@ -247,7 +320,7 @@ export async function submitSolutionToCodeforces(
   code: string,
 ): Promise<SubmitOutcome> {
   const fallbackUrl = route.submitUrl;
-  const { form, sessionExpired } = await fetchSubmitForm(route);
+  const { form, sessionExpired, hasCaptcha } = await fetchSubmitForm(route);
 
   if (sessionExpired) {
     return {
@@ -258,12 +331,20 @@ export async function submitSolutionToCodeforces(
       message: 'Codeforces session not active. Please log in on codeforces.com and retry.',
     };
   }
+  if (hasCaptcha) {
+    return {
+      ok: false,
+      verdict: 'UNKNOWN',
+      fallbackUrl,
+      message: 'Codeforces requires CAPTCHA / Cloudflare verification. Open native submit page below.',
+    };
+  }
   if (!form) {
     return {
       ok: false,
       verdict: 'UNKNOWN',
       fallbackUrl,
-      message: 'Could not detect Codeforces submit form (or Cloudflare check active). Open native submit page below.',
+      message: 'Could not detect Codeforces submit form. Open native submit page below.',
     };
   }
 
@@ -272,20 +353,48 @@ export async function submitSolutionToCodeforces(
     body.set(k, v);
   }
 
+  if (!body.get('csrf_token')) {
+    const pageCsrf =
+      document.querySelector<HTMLMetaElement>('meta[name="X-Csrf-Token"]')?.content ??
+      document.querySelector<HTMLInputElement>('input[name="csrf_token"]')?.value;
+    if (pageCsrf) body.set('csrf_token', pageCsrf);
+  }
+
   if (!body.get('ftaa')) {
-    try {
-      const ftaa = window.localStorage.getItem('ftaa');
-      if (ftaa) body.set('ftaa', ftaa);
-    } catch {
-      // ignore storage errors
+    const domFtaa = document.querySelector<HTMLInputElement>('input[name="ftaa"]')?.value;
+    if (domFtaa) {
+      body.set('ftaa', domFtaa);
+    } else {
+      try {
+        const ftaa = window.localStorage.getItem('ftaa');
+        if (ftaa) body.set('ftaa', ftaa);
+      } catch {
+        // ignore storage errors
+      }
     }
   }
+
   if (!body.get('bfaa')) {
-    try {
-      const bfaa = window.localStorage.getItem('bfaa');
-      if (bfaa) body.set('bfaa', bfaa);
-    } catch {
-      // ignore storage errors
+    const domBfaa = document.querySelector<HTMLInputElement>('input[name="bfaa"]')?.value;
+    if (domBfaa) {
+      body.set('bfaa', domBfaa);
+    } else {
+      try {
+        const bfaa = window.localStorage.getItem('bfaa');
+        if (bfaa) body.set('bfaa', bfaa);
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }
+
+  if (!body.get('_tta')) {
+    const domTta = document.querySelector<HTMLInputElement>('input[name="_tta"]')?.value;
+    if (domTta) {
+      body.set('_tta', domTta);
+    } else {
+      const c39 = readCookieValue('39ce7');
+      if (c39) body.set('_tta', computeCodeforcesTta(c39));
     }
   }
 
@@ -303,7 +412,8 @@ export async function submitSolutionToCodeforces(
   }
 
   try {
-    const actionUrl = new URL(form.action, window.location.origin).toString();
+    // Resolve relative action (e.g. "?csrf_token=...") against the submit page URL, NOT origin "/"
+    const actionUrl = new URL(form.action, form.submitPageUrl).toString();
     const res = await fetch(actionUrl, {
       method: form.method,
       body,
@@ -330,8 +440,19 @@ export async function submitSolutionToCodeforces(
     }
 
     const resultHtml = await res.text();
+    if (detectCaptchaInHtml(resultHtml)) {
+      return {
+        ok: false,
+        verdict: 'UNKNOWN',
+        fallbackUrl,
+        message: 'Cloudflare / CAPTCHA check required on Codeforces. Open native submit page below (code copied to clipboard).',
+      };
+    }
+
     const doc = new DOMParser().parseFromString(resultHtml, 'text/html');
-    const formError = doc.querySelector('.error.for__source, .error.for__programTypeId, .error.for__submittedProblemIndex, span.error');
+    const formError = doc.querySelector(
+      '.error.for__source, .error.for__sourceFile, .error.for__programTypeId, .error.for__submittedProblemIndex, .error.for__submittedProblemCode, span.error, div.error',
+    );
     if (formError && formError.textContent?.trim()) {
       return {
         ok: false,
@@ -342,6 +463,19 @@ export async function submitSolutionToCodeforces(
     }
 
     const latest = parseLatestSubmissionFromStatusHtml(resultHtml);
+    const redirectedToStatus =
+      res.url.includes('/status') || res.url.includes('/my') || Boolean(latest);
+
+    if (!redirectedToStatus) {
+      return {
+        ok: false,
+        verdict: 'UNKNOWN',
+        fallbackUrl,
+        message:
+          'Codeforces did not accept the submission (code copied to clipboard). Open native submit page below to submit.',
+      };
+    }
+
     const resultUrl = res.url.includes('/status') || res.url.includes('/my') ? res.url : route.myStatusUrl;
 
     if (!latest) {

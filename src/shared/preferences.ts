@@ -16,8 +16,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
     panelOpacity: 0.64,
     themeAnimations: true,
     fontFamily: 'JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, monospace',
-    fontSizePx: 14,
-    lineHeight: 1.5,
+    fontSizePx: 16,
+    lineHeight: 1.55,
     tabSize: 4,
     keyMap: 'default',
     lineNumbers: true,
@@ -73,8 +73,8 @@ export function sanitizePreferences(raw: unknown): Preferences {
         typeof rawEditor.fontFamily === 'string' && rawEditor.fontFamily.trim()
           ? rawEditor.fontFamily
           : DEFAULT_PREFERENCES.editor.fontFamily,
-      fontSizePx: clamp(rawEditor.fontSizePx ?? 14, 12, 24, 14),
-      lineHeight: clamp(rawEditor.lineHeight ?? 1.5, 1.2, 2.0, 1.5),
+      fontSizePx: clamp(rawEditor.fontSizePx ?? 16, 12, 28, 16),
+      lineHeight: clamp(rawEditor.lineHeight ?? 1.55, 1.2, 2.0, 1.55),
       tabSize: rawEditor.tabSize === 2 || rawEditor.tabSize === 4 ? rawEditor.tabSize : 4,
       keyMap: rawEditor.keyMap === 'vim' ? 'vim' : 'default',
       lineNumbers: rawEditor.lineNumbers ?? DEFAULT_PREFERENCES.editor.lineNumbers,
