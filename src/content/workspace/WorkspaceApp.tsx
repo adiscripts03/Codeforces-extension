@@ -281,17 +281,17 @@ export function WorkspaceApp({
     setDrawerOpen(true);
     setDrawerTab('run');
 
-    const updated: TestCaseItem[] = [];
-    for (const tc of testCases) {
-      try {
-        const resp = await chrome.runtime.sendMessage({
-          type: 'RUN_CODE',
-          payload: { language: selectedLang, code, stdin: tc.input },
-        });
-        if (resp?.ok && resp.data) {
-          updated.push({ ...tc, result: resp.data as RunCodeResult });
-        } else {
-          updated.push({
+    const updated: TestCaseItem[] = await Promise.all(
+      testCases.map(async (tc) => {
+        try {
+          const resp = await chrome.runtime.sendMessage({
+            type: 'RUN_CODE',
+            payload: { language: selectedLang, code, stdin: tc.input },
+          });
+          if (resp?.ok && resp.data) {
+            return { ...tc, result: resp.data as RunCodeResult };
+          }
+          return {
             ...tc,
             result: {
               ok: false,
@@ -302,23 +302,23 @@ export function WorkspaceApp({
               elapsedMs: 0,
               error: resp?.error || 'Runner error',
             },
-          });
+          };
+        } catch (err) {
+          return {
+            ...tc,
+            result: {
+              ok: false,
+              stdout: '',
+              stderr: '',
+              compilerError: '',
+              exitCode: '-1',
+              elapsedMs: 0,
+              error: String(err),
+            },
+          };
         }
-      } catch (err) {
-        updated.push({
-          ...tc,
-          result: {
-            ok: false,
-            stdout: '',
-            stderr: '',
-            compilerError: '',
-            exitCode: '-1',
-            elapsedMs: 0,
-            error: String(err),
-          },
-        });
-      }
-    }
+      }),
+    );
     setTestCases(updated);
     setRunning(false);
   }, [selectedLang, testCases]);
