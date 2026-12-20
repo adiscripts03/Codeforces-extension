@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseProblemRoute } from '../src/parsers/problem';
 import {
   computeCodeforcesTta,
+  extractSubmitFormError,
   mapCfVerdictText,
   matchLanguageOption,
   parseLatestSubmissionFromStatusHtml,
@@ -91,5 +92,18 @@ describe('Codeforces SubmissionBridge', () => {
     expect(attempts).toBe(2);
     expect(outcome.ok).toBe(true);
     expect(outcome.autoLoginRetried).toBe(true);
+  });
+
+  it('extracts duplicate-submission error even when an earlier .error element is empty', () => {
+    const html = `
+      <form class="submit-form">
+        <span class="error for__submittedProblemIndex"></span>
+        <span class="error for__source">You have submitted exactly the same code before</span>
+      </form>
+    `;
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    expect(extractSubmitFormError(doc, html)).toBe(
+      'You have submitted exactly the same code before',
+    );
   });
 });

@@ -237,6 +237,24 @@ export function mapCfVerdictText(text: string): {
   return { verdict: 'UNKNOWN', pending: false };
 }
 
+function extractSubmitFormError(doc: Document, html: string): string | null {
+  const candidates = doc.querySelectorAll(
+    '.error, span.error, div.error, [class*="for__"].error',
+  );
+  for (const el of Array.from(candidates)) {
+    const text = el.textContent?.replace(/\s+/g, ' ').trim();
+    if (text) return text;
+  }
+  const msgMatch = html.match(/Codeforces\.showMessage\(\s*["']([^"']+)["']/);
+  if (msgMatch?.[1]) return msgMatch[1].trim();
+  if (/you have submitted exactly the same code before/i.test(html)) {
+    return 'You have submitted exactly the same code before.';
+  }
+  return null;
+}
+
+export { extractSubmitFormError };
+
 export function parseLatestSubmissionFromStatusHtml(html: string): {
   submissionId?: string;
   verdict: SubmissionVerdict;
@@ -450,15 +468,13 @@ export async function submitSolutionToCodeforces(
     }
 
     const doc = new DOMParser().parseFromString(resultHtml, 'text/html');
-    const formError = doc.querySelector(
-      '.error.for__source, .error.for__sourceFile, .error.for__programTypeId, .error.for__submittedProblemIndex, .error.for__submittedProblemCode, span.error, div.error',
-    );
-    if (formError && formError.textContent?.trim()) {
+    const formError = extractSubmitFormError(doc, resultHtml);
+    if (formError) {
       return {
         ok: false,
         verdict: 'UNKNOWN',
         fallbackUrl,
-        message: formError.textContent.trim(),
+        message: formError,
       };
     }
 
