@@ -400,6 +400,7 @@ export function EditorSettingsModal({
               <div className="space-y-3">
                 {(
                   [
+                    ['run', 'Run sample tests'],
                     ['saveDraft', 'Save draft'],
                     ['submit', 'Submit to Codeforces'],
                     ['formatIndent', 'Indent selection'],

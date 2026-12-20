@@ -11,7 +11,11 @@ export type ThemeId =
   | 'web-crawler'
   | 'sakura-night'
   | 'anime-cyber'
-  | 'vintage-paper';
+  | 'vintage-paper'
+  | 'grid'
+  | 'orchid-bloom'
+  | 'pixel-art'
+  | 'moonlit-game';
 
 export interface EditorSettings {
   defaultLanguage: string;
@@ -30,6 +34,7 @@ export interface EditorSettings {
 }
 
 export interface ShortcutSettings {
+  run: string;
   submit: string;
   saveDraft: string;
   formatIndent: string;
@@ -92,6 +97,22 @@ export interface AuthState {
   profileUrl?: string | null;
   ratingClass?: string | null;
   checkedAt: number;
+}
+
+export interface RunCodeRequest {
+  language: string;
+  code: string;
+  stdin: string;
+}
+
+export interface RunCodeResult {
+  ok: boolean;
+  stdout: string;
+  stderr: string;
+  compilerError: string;
+  exitCode: string;
+  elapsedMs: number;
+  error?: string;
 }
 
 export type AutoLoginErrorCode =
@@ -157,6 +178,7 @@ export type RuntimeMessage =
   | { type: 'SET_PREFERENCES'; payload: Preferences }
   | { type: 'SET_AUTH_STATE'; payload: AuthState }
   | { type: 'GET_AUTH_STATE' }
+  | { type: 'RUN_CODE'; payload: RunCodeRequest }
   | { type: 'OPEN_OPTIONS' }
   | { type: 'AUTO_LOGIN'; reason?: AutoLoginReason }
   | { type: 'GET_AUTO_LOGIN_STATUS' }

@@ -34,6 +34,7 @@ interface CodeMirrorPaneProps {
   shortcuts: ShortcutSettings;
   shadowRoot: ShadowRoot;
   onChange: (code: string) => void;
+  onRunShortcut: () => void;
   onSaveShortcut: () => void;
   onSubmitShortcut: () => void;
   onToggleFullscreen: () => void;
@@ -146,6 +147,7 @@ export const CodeMirrorPane = forwardRef<CodeMirrorHandle, CodeMirrorPaneProps>(
       shortcuts,
       shadowRoot,
       onChange,
+      onRunShortcut,
       onSaveShortcut,
       onSubmitShortcut,
       onToggleFullscreen,
@@ -161,6 +163,7 @@ export const CodeMirrorPane = forwardRef<CodeMirrorHandle, CodeMirrorPaneProps>(
     const keysComp = useRef(new Compartment());
     const callbacksRef = useRef({
       onChange,
+      onRunShortcut,
       onSaveShortcut,
       onSubmitShortcut,
       onToggleFullscreen,
@@ -168,6 +171,7 @@ export const CodeMirrorPane = forwardRef<CodeMirrorHandle, CodeMirrorPaneProps>(
     });
     callbacksRef.current = {
       onChange,
+      onRunShortcut,
       onSaveShortcut,
       onSubmitShortcut,
       onToggleFullscreen,
@@ -200,6 +204,13 @@ export const CodeMirrorPane = forwardRef<CodeMirrorHandle, CodeMirrorPaneProps>(
 
     function buildKeymapExtension(sc: ShortcutSettings): Extension {
       return keymap.of([
+        {
+          key: sc.run || 'Mod-Enter',
+          run: () => {
+            callbacksRef.current.onRunShortcut();
+            return true;
+          },
+        },
         {
           key: sc.saveDraft || 'Mod-s',
           run: () => {

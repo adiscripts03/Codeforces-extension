@@ -1,7 +1,7 @@
 import { resetAutoLoginState } from '../shared/credentials';
 import { loadPreferences, savePreferences } from '../shared/preferences';
 import { loadAuthState, saveAuthState } from '../shared/storage';
-import type { AutoLoginResult, RuntimeMessage } from '../shared/types';
+import type { AutoLoginResult, RunCodeRequest, RunCodeResult, RuntimeMessage } from '../shared/types';
 import { getAutoLoginStatusSnapshot, performAutoLogin } from './autoLogin';
 
 async function broadcastAuthToTabs(result: AutoLoginResult): Promise<void> {
@@ -17,6 +17,68 @@ async function broadcastAuthToTabs(result: AutoLoginResult): Promise<void> {
     }
   } catch {
     // ignore tab broadcast errors
+  }
+}
+
+function mapLanguageToWandbox(language: string): { compiler: string; options?: string } {
+  const lower = language.toLowerCase();
+  if (lower.includes('c++23') || lower.includes('g++23')) return { compiler: 'gcc-head', options: 'c++2b,warning' };
+  if (lower.includes('c++20') || lower.includes('g++20')) return { compiler: 'gcc-13.2.0', options: 'c++20,warning' };
+  if (lower.includes('c++17') || lower.includes('g++17')) return { compiler: 'gcc-13.2.0', options: 'c++17,warning' };
+  if (lower.includes('c++') || lower.includes('g++')) return { compiler: 'gcc-13.2.0', options: 'c++20,warning' };
+  if (lower === 'c' || lower.includes('gnu c')) return { compiler: 'gcc-13.2.0-c' };
+  if (lower.includes('python') || lower.includes('pypy')) return { compiler: 'cpython-3.12.2' };
+  if (lower.includes('java')) return { compiler: 'openjdk-jdk-21+35' };
+  if (lower.includes('rust')) return { compiler: 'rust-1.76.0' };
+  if (lower.includes('node') || lower.includes('javascript') || lower.includes('js')) return { compiler: 'nodejs-20.11.0' };
+  return { compiler: 'gcc-13.2.0', options: 'c++20,warning' };
+}
+
+async function runCodeViaWandbox(req: RunCodeRequest): Promise<RunCodeResult> {
+  const start = performance.now();
+  const { compiler, options } = mapLanguageToWandbox(req.language);
+  try {
+    const res = await fetch('https://wandbox.org/api/compile.json', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        compiler,
+        code: req.code,
+        stdin: req.stdin,
+        ...(options ? { options } : {}),
+      }),
+    });
+    const elapsedMs = Math.round(performance.now() - start);
+    if (!res.ok) {
+      return {
+        ok: false,
+        stdout: '',
+        stderr: '',
+        compilerError: '',
+        exitCode: String(res.status),
+        elapsedMs,
+        error: `Runner returned HTTP ${res.status}`,
+      };
+    }
+    const json = await res.json();
+    return {
+      ok: json.status === '0',
+      stdout: json.program_output ?? '',
+      stderr: json.program_error ?? '',
+      compilerError: json.compiler_error ?? '',
+      exitCode: String(json.status ?? ''),
+      elapsedMs,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      stdout: '',
+      stderr: '',
+      compilerError: '',
+      exitCode: '-1',
+      elapsedMs: Math.round(performance.now() - start),
+      error: `Execution request failed: ${String(err)}`,
+    };
   }
 }
 
@@ -101,6 +163,9 @@ chrome.runtime.onMessage.addListener(
             break;
           }
           sendResponse({ ok: true, data: await resetAutoLoginState() });
+          break;
+        case 'RUN_CODE':
+          sendResponse({ ok: true, data: await runCodeViaWandbox(message.payload) });
           break;
         case 'OPEN_OPTIONS':
           await chrome.runtime.openOptionsPage();

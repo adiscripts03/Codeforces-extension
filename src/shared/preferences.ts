@@ -26,6 +26,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
     autoIndent: true,
   },
   shortcuts: {
+    run: 'Mod-Enter',
     submit: 'Mod-Shift-Enter',
     saveDraft: 'Mod-s',
     formatIndent: 'Mod-Shift-f',

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseAuthState } from '../src/parsers/auth';
 import { parseProblemMetadata, parseProblemRoute } from '../src/parsers/problem';
+import { extractAllSampleTests } from '../src/content/workspace/SampleCopy';
 
 describe('parseProblemRoute', () => {
   it('parses problemset, contest, group, edu, and gym URLs', () => {
@@ -66,5 +67,24 @@ describe('parseProblemMetadata', () => {
     const meta = parseProblemMetadata(doc);
     expect(meta.rating).toBe(1400);
     expect(meta.tags).toEqual(['dp']);
+  });
+});
+
+describe('extractAllSampleTests', () => {
+  it('extracts both test-example-line and plain pre samples', () => {
+    const doc = new DOMParser().parseFromString(
+      `<div class="problem-statement">
+        <div class="header"><div class="title">A. Watermelon</div></div>
+        <div class="sample-tests">
+          <div class="sample-test">
+            <div class="input"><div class="title">Input</div><pre><div class="test-example-line">8</div><div class="test-example-line">1 2</div></pre></div>
+            <div class="output"><div class="title">Output</div><pre>YES</pre></div>
+          </div>
+        </div>
+      </div>`,
+      'text/html',
+    );
+    const tests = extractAllSampleTests(doc);
+    expect(tests).toEqual([{ input: '8\n1 2', output: 'YES' }]);
   });
 });

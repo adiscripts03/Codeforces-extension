@@ -4,6 +4,7 @@ import {
   Indent,
   Maximize2,
   Minimize2,
+  Play,
   Redo2,
   RotateCcw,
   Search,
@@ -18,7 +19,7 @@ import { CUSTOM_WALLPAPER_KEY, loadCustomWallpaper } from '../../shared/storage'
 import { ThemeSceneLayer } from '../../shared/ThemeSceneLayer';
 import { findBuiltinTemplate, resolveTemplateCursor } from '../../shared/templateUtils';
 import { getCfDarkState, getThemeInlineStyle, hasVisualBackdrop, resolveTheme } from '../../shared/themes';
-import type { AutoLoginResult, CodeDraft, Preferences } from '../../shared/types';
+import type { AutoLoginResult, CodeDraft, Preferences, RunCodeResult } from '../../shared/types';
 import {
   fetchSubmitForm,
   getFallbackLanguages,
@@ -30,6 +31,15 @@ import {
 } from '../submission/SubmissionBridge';
 import { CodeMirrorPane, type CodeMirrorHandle } from './CodeMirrorPane';
 import { EditorSettingsModal } from './EditorSettingsModal';
+import { extractAllSampleTests } from './SampleCopy';
+
+interface TestCaseItem {
+  id: string;
+  input: string;
+  expected: string;
+  isSample: boolean;
+  result?: RunCodeResult;
+}
 
 interface WorkspaceAppProps {
   route: ProblemRoute;
@@ -40,7 +50,7 @@ interface WorkspaceAppProps {
   onSplitRatioChange: (ratio: number) => void;
 }
 
-type DrawerTab = 'verdict' | 'drafts';
+type DrawerTab = 'run' | 'verdict' | 'drafts';
 
 export function WorkspaceApp({
   route,
@@ -66,10 +76,24 @@ export function WorkspaceApp({
   const [saveStatus, setSaveStatus] = useState<string>('Ready');
 
   const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
-  const [drawerTab, setDrawerTab] = useState<DrawerTab>('verdict');
-  const [drawerHeight, setDrawerHeight] = useState<number>(200);
+  const [drawerTab, setDrawerTab] = useState<DrawerTab>('run');
+  const [drawerHeight, setDrawerHeight] = useState<number>(260);
   const rightPaneContainerRef = useRef<HTMLDivElement | null>(null);
   const draggingDrawerRef = useRef<boolean>(false);
+  const [running, setRunning] = useState<boolean>(false);
+  const [testCases, setTestCases] = useState<TestCaseItem[]>(() => {
+    const samples = extractAllSampleTests();
+    if (samples.length > 0) {
+      return samples.map((s, idx) => ({
+        id: `sample-${idx}`,
+        input: s.input,
+        expected: s.output,
+        isSample: true,
+      }));
+    }
+    return [{ id: 'case-0', input: '', expected: '', isSample: false }];
+  });
+  const [activeCaseIdx, setActiveCaseIdx] = useState<number>(0);
 
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [submitStatusText, setSubmitStatusText] = useState<string>('Submitting to Codeforces...');
@@ -166,7 +190,7 @@ export function WorkspaceApp({
       const rect = rightPaneContainerRef.current.getBoundingClientRect();
       const statusBarH = prefs.workspace.showStatusBar ? 28 : 0;
       const nextH = rect.bottom - statusBarH - e.clientY;
-      setDrawerHeight(Math.max(100, Math.min(rect.height - 140, nextH)));
+      setDrawerHeight(Math.max(120, Math.min(rect.height - 140, nextH)));
     };
     const onMouseUp = () => {
       if (!draggingDrawerRef.current) return;
@@ -249,6 +273,55 @@ export function WorkspaceApp({
     setLoadedDraft((prev) => ({ ...prev, draftRecord: saved }));
     setSaveStatus('Snapshot saved');
   }, [problemId, selectedLang]);
+
+  const executeRun = useCallback(async () => {
+    const code = editorRef.current?.getValue() ?? '';
+    if (!code.trim()) return;
+    setRunning(true);
+    setDrawerOpen(true);
+    setDrawerTab('run');
+
+    const updated: TestCaseItem[] = [];
+    for (const tc of testCases) {
+      try {
+        const resp = await chrome.runtime.sendMessage({
+          type: 'RUN_CODE',
+          payload: { language: selectedLang, code, stdin: tc.input },
+        });
+        if (resp?.ok && resp.data) {
+          updated.push({ ...tc, result: resp.data as RunCodeResult });
+        } else {
+          updated.push({
+            ...tc,
+            result: {
+              ok: false,
+              stdout: '',
+              stderr: '',
+              compilerError: '',
+              exitCode: '-1',
+              elapsedMs: 0,
+              error: resp?.error || 'Runner error',
+            },
+          });
+        }
+      } catch (err) {
+        updated.push({
+          ...tc,
+          result: {
+            ok: false,
+            stdout: '',
+            stderr: '',
+            compilerError: '',
+            exitCode: '-1',
+            elapsedMs: 0,
+            error: String(err),
+          },
+        });
+      }
+    }
+    setTestCases(updated);
+    setRunning(false);
+  }, [selectedLang, testCases]);
 
   const executeSubmit = useCallback(async () => {
     setConfirmSubmitOpen(false);
@@ -403,7 +476,7 @@ export function WorkspaceApp({
                 aria-label="Language"
                 value={selectedLang}
                 onChange={(e) => setSelectedLang(e.target.value)}
-                className={`max-w-[190px] truncate rounded border px-2 py-1 text-xs ${ui.input}`}
+                className={`max-w-[180px] truncate rounded border px-2 py-1 text-xs ${ui.input}`}
               >
                 {languages.map((l) => (
                   <option key={l.value} value={l.label}>
@@ -514,6 +587,16 @@ export function WorkspaceApp({
               )}
               <button
                 type="button"
+                disabled={running}
+                onClick={executeRun}
+                title="Run against sample/custom input"
+                className={`inline-flex items-center gap-1 rounded px-2.5 py-1 font-medium disabled:opacity-50 ${ui.btn}`}
+              >
+                <Play className="h-3.5 w-3.5 text-[var(--cf-link-hover)]" />
+                {running ? 'Running...' : 'Run'}
+              </button>
+              <button
+                type="button"
                 disabled={submitting}
                 onClick={executeSubmit}
                 className="inline-flex items-center gap-1.5 rounded bg-[var(--cf-accent)] px-3 py-1 font-medium text-[var(--cf-accent-text)] hover:opacity-90 disabled:opacity-50"
@@ -538,6 +621,7 @@ export function WorkspaceApp({
               shortcuts={prefs.shortcuts}
               shadowRoot={shadowRoot}
               onChange={handleCodeChange}
+              onRunShortcut={executeRun}
               onSaveShortcut={handleManualSave}
               onSubmitShortcut={handleSubmitShortcut}
               onToggleFullscreen={onToggleFullscreen}
@@ -566,7 +650,7 @@ export function WorkspaceApp({
           />
           <div className="flex shrink-0 items-center justify-between border-b border-[var(--cf-border)] px-3 py-1.5">
             <div className="flex gap-2">
-              {(['verdict', 'drafts'] as const).map((t) => (
+              {(['run', 'verdict', 'drafts'] as const).map((t) => (
                 <button
                   key={t}
                   type="button"
@@ -589,6 +673,185 @@ export function WorkspaceApp({
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto p-3.5">
+            {drawerTab === 'run' &&
+              (() => {
+                const safeIdx = Math.min(activeCaseIdx, testCases.length - 1);
+                const activeCase = testCases[safeIdx] ?? testCases[0];
+                const res = activeCase?.result;
+                const allRan = testCases.some((c) => Boolean(c.result));
+                const anyError = testCases.some(
+                  (c) => c.result && (c.result.error || c.result.compilerError || c.result.stderr),
+                );
+                const anyWrong = testCases.some(
+                  (c) =>
+                    c.result &&
+                    !c.result.error &&
+                    !c.result.compilerError &&
+                    !c.result.stderr &&
+                    c.expected.trim() !== '' &&
+                    c.result.stdout.trim() !== c.expected.trim(),
+                );
+                const maxMs = Math.max(0, ...testCases.map((c) => c.result?.elapsedMs ?? 0));
+
+                return (
+                  <div className="space-y-3">
+                    {allRan && !running && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {anyError ? (
+                          <span className="rounded-md bg-[var(--cf-danger-bg)] px-2.5 py-1 text-xs font-semibold text-[var(--cf-danger)]">
+                            {testCases.some((c) => c.result?.compilerError)
+                              ? 'Compile Error'
+                              : 'Runtime Error'}
+                          </span>
+                        ) : anyWrong ? (
+                          <span className="rounded-md bg-[var(--cf-danger-bg)] px-2.5 py-1 text-xs font-semibold text-[var(--cf-danger)]">
+                            Wrong Answer
+                          </span>
+                        ) : (
+                          <span className="rounded-md bg-[var(--cf-success-bg)] px-2.5 py-1 text-xs font-semibold text-[var(--cf-success)]">
+                            Accepted
+                          </span>
+                        )}
+                        <span className={`rounded-md px-2 py-0.5 font-mono text-[11px] ${ui.btn}`}>
+                          Runtime: {maxMs} ms
+                        </span>
+                      </div>
+                    )}
+
+                    {running && (
+                      <div className="rounded-md border border-[var(--cf-border-subtle)] bg-[var(--cf-bg-muted)] px-3 py-2 text-xs text-[var(--cf-link-hover)]">
+                        Running {testCases.length} test case{testCases.length > 1 ? 's' : ''}...
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {testCases.map((tc, idx) => {
+                        const r = tc.result;
+                        const isActive = idx === safeIdx;
+                        const caseErr = r && (r.error || r.compilerError || r.stderr);
+                        const caseFail =
+                          r &&
+                          !caseErr &&
+                          tc.expected.trim() !== '' &&
+                          r.stdout.trim() !== tc.expected.trim();
+                        const casePass = r && !caseErr && !caseFail;
+
+                        return (
+                          <div
+                            key={tc.id}
+                            className={`group inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                              isActive ? ui.btn : `${ui.muted} hover:opacity-90`
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setActiveCaseIdx(idx)}
+                              className="inline-flex items-center gap-1.5"
+                            >
+                              {r && (
+                                <span
+                                  className={`h-1.5 w-1.5 rounded-full ${
+                                    casePass ? 'bg-[var(--cf-success)]' : 'bg-[var(--cf-danger)]'
+                                  }`}
+                                />
+                              )}
+                              <span>Case {idx + 1}</span>
+                            </button>
+                            {testCases.length > 1 && (
+                              <button
+                                type="button"
+                                title="Remove case"
+                                onClick={() => {
+                                  setTestCases((prev) => prev.filter((_, i) => i !== idx));
+                                  setActiveCaseIdx(Math.max(0, idx - 1));
+                                }}
+                                className="ml-0.5 text-[11px] opacity-60 hover:opacity-100"
+                              >
+                                ×
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                      <button
+                        type="button"
+                        title="Add test case"
+                        onClick={() => {
+                          const nextIdx = testCases.length;
+                          setTestCases((prev) => [
+                            ...prev,
+                            {
+                              id: `case-${Date.now()}`,
+                              input: activeCase?.input ?? '',
+                              expected: '',
+                              isSample: false,
+                            },
+                          ]);
+                          setActiveCaseIdx(nextIdx);
+                        }}
+                        className={`rounded-md px-2 py-1 text-xs font-semibold ${ui.btn}`}
+                      >
+                        +
+                      </button>
+                    </div>
+
+                    {activeCase && (
+                      <div className="space-y-2.5">
+                        <div>
+                          <div className={`mb-1 text-[11px] font-medium ${ui.muted}`}>Input</div>
+                          <textarea
+                            rows={2}
+                            value={activeCase.input}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setTestCases((prev) =>
+                                prev.map((c, i) => (i === safeIdx ? { ...c, input: val } : c)),
+                              );
+                            }}
+                            placeholder="Enter stdin..."
+                            className={`w-full resize-none rounded-md border p-2 font-mono text-[12px] leading-relaxed outline-none ${ui.input}`}
+                          />
+                        </div>
+
+                        <div>
+                          <div className={`mb-1 text-[11px] font-medium ${ui.muted}`}>Expected</div>
+                          <textarea
+                            rows={2}
+                            value={activeCase.expected}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setTestCases((prev) =>
+                                prev.map((c, i) => (i === safeIdx ? { ...c, expected: val } : c)),
+                              );
+                            }}
+                            placeholder="(Optional) Expected stdout..."
+                            className={`w-full resize-none rounded-md border p-2 font-mono text-[12px] leading-relaxed outline-none ${ui.input}`}
+                          />
+                        </div>
+
+                        <div>
+                          <div className={`mb-1 text-[11px] font-medium ${ui.muted}`}>Output</div>
+                          <pre
+                            className={`m-0 max-h-28 min-h-[42px] overflow-auto rounded-md border p-2 font-mono text-[12px] leading-relaxed ${ui.input} ${
+                              res?.error || res?.compilerError || res?.stderr ? 'text-[var(--cf-danger)]' : ''
+                            }`}
+                          >
+                            {running
+                              ? '...'
+                              : !res
+                                ? '(Click Run to execute)'
+                                : res.error ||
+                                  res.compilerError ||
+                                  res.stderr ||
+                                  (res.stdout !== '' ? res.stdout : '(empty output)')}
+                          </pre>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
             {drawerTab === 'verdict' && (
               <div>
                 {submitting && <div className="text-[var(--cf-warning)]">{submitStatusText}</div>}
@@ -696,6 +959,16 @@ export function WorkspaceApp({
             <span>{saveStatus}</span>
           </div>
           <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setDrawerOpen(true);
+                setDrawerTab('run');
+              }}
+              className="hover:underline"
+            >
+              Run Output
+            </button>
             <button
               type="button"
               onClick={() => {
