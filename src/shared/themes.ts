@@ -323,7 +323,7 @@ export const THEME_PRESETS: ThemeDefinition[] = [
     glowBorder: 'rgba(109, 25, 14, 0.28)',
     displayFont: 'Georgia, "Palatino Linotype", "Book Antiqua", serif',
     pageBgCss:
-      'radial-gradient(circle at 50% 30%, rgba(255, 208, 138, 0.07), transparent 72%), #140f0a',
+      'radial-gradient(circle at 80% 10%, rgba(180, 83, 9, 0.08), transparent 45%), radial-gradient(circle at 20% 85%, rgba(120, 53, 15, 0.07), transparent 50%), #f0e4c8',
     colors: {
       bgPage: '#c2a56e',
       bgSurface: '#cbad76',

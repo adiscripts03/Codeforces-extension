@@ -52,8 +52,54 @@ function buildWorkspaceThemeCss(
     background: ${backdrop ? glowBorder : c.accent} !important;
   }
   .cf-enh-left-pane .problem-statement {
-    color: ${c.textPrimary} !important;
     line-height: 1.65 !important;
+  }
+  .cf-enh-left-pane .problem-statement,
+  .cf-enh-left-pane .problem-statement p,
+  .cf-enh-left-pane .problem-statement li,
+  .cf-enh-left-pane .problem-statement div,
+  .cf-enh-left-pane .problem-statement span,
+  .cf-enh-left-pane .problem-statement i,
+  .cf-enh-left-pane .problem-statement b,
+  .cf-enh-left-pane .problem-statement strong,
+  .cf-enh-left-pane .problem-statement em,
+  .cf-enh-left-pane .problem-statement sub,
+  .cf-enh-left-pane .problem-statement sup,
+  .cf-enh-left-pane .problem-statement td,
+  .cf-enh-left-pane .problem-statement th,
+  .cf-enh-left-pane .problem-statement .tex-span,
+  .cf-enh-left-pane .problem-statement .tex-formula,
+  .cf-enh-left-pane .problem-statement .MathJax,
+  .cf-enh-left-pane .problem-statement .MathJax *,
+  .cf-enh-left-pane .problem-statement .MathJax_CHTML,
+  .cf-enh-left-pane .problem-statement .MathJax_CHTML *,
+  .cf-enh-left-pane .problem-statement .mjx-chtml,
+  .cf-enh-left-pane .problem-statement .mjx-chtml *,
+  .cf-enh-left-pane .problem-statement mjx-container,
+  .cf-enh-left-pane .problem-statement mjx-container * {
+    color: ${c.textPrimary} !important;
+    ${headingShadow}
+  }
+  .cf-enh-left-pane .problem-statement mjx-container svg,
+  .cf-enh-left-pane .problem-statement .MathJax_SVG svg {
+    color: ${c.textPrimary} !important;
+  }
+  .cf-enh-left-pane .problem-statement mjx-container svg path,
+  .cf-enh-left-pane .problem-statement mjx-container svg use,
+  .cf-enh-left-pane .problem-statement mjx-container svg text,
+  .cf-enh-left-pane .problem-statement .MathJax_SVG svg path,
+  .cf-enh-left-pane .problem-statement .MathJax_SVG svg use,
+  .cf-enh-left-pane .problem-statement .MathJax_SVG svg text {
+    fill: currentColor !important;
+  }
+  ${
+    theme.isDark
+      ? `.cf-enh-left-pane .problem-statement img {
+    background: #ffffff !important;
+    border-radius: 6px !important;
+    padding: 4px !important;
+  }`
+      : ''
   }
   .cf-enh-left-pane .problem-statement .header .title {
     color: ${c.textHeading} !important;
@@ -72,11 +118,6 @@ function buildWorkspaceThemeCss(
   .cf-enh-left-pane .problem-statement .section-title {
     color: ${c.textHeading} !important;
     ${displayFont}
-    ${headingShadow}
-  }
-  .cf-enh-left-pane .problem-statement p,
-  .cf-enh-left-pane .problem-statement li {
-    color: ${c.textPrimary} !important;
     ${headingShadow}
   }
   .cf-enh-left-pane .problem-statement a {
