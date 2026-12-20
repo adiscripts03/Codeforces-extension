@@ -2,7 +2,7 @@ const shadowRemToPx = () => ({
   postcssPlugin: 'shadow-rem-to-px',
   Once(root) {
     const file = root.source && root.source.input && root.source.input.file;
-    if (!file || !file.endsWith('shadow.css')) return;
+    if (!file || !file.includes('shadow.css')) return;
     const basePx = 17;
     root.walkDecls((decl) => {
       if (decl.value && decl.value.includes('rem')) {
