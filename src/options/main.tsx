@@ -176,7 +176,7 @@ function OptionsApp() {
     setAutoLoginNotice({ kind: 'success', text: 'Retry counter and error state reset.' });
   };
 
-  const backdropActive = hasVisualBackdrop(theme, customWallpaper);
+  const backdropActive = prefs.features.customThemes && hasVisualBackdrop(theme, customWallpaper);
   const cardCls = backdropActive
     ? 'border-[var(--cf-border)] bg-[var(--cf-bg-surface-glass)] backdrop-blur-md'
     : 'border-[var(--cf-border)] bg-[var(--cf-bg-surface)]';
@@ -246,12 +246,14 @@ function OptionsApp() {
 
   return (
     <div className="relative min-h-screen">
-      <ThemeSceneLayer
-        scene={theme.scene}
-        animations={prefs.editor.themeAnimations}
-        customWallpaper={customWallpaper}
-        className="!fixed"
-      />
+      {prefs.features.customThemes && (
+        <ThemeSceneLayer
+          scene={theme.scene}
+          animations={prefs.editor.themeAnimations}
+          customWallpaper={customWallpaper}
+          className="!fixed"
+        />
+      )}
       <div className="relative z-10 mx-auto max-w-3xl p-8 text-sm text-[var(--cf-text-primary)]">
         <div className="mb-6 flex items-center justify-between border-b border-[var(--cf-border)] pb-4">
           <div>
@@ -266,51 +268,70 @@ function OptionsApp() {
         </div>
 
         <section className={`mb-8 rounded-lg border p-4 ${cardCls}`}>
-          <div className="mb-3 flex items-center justify-between">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--cf-text-muted)]">
                 Theme Studio
               </h2>
               <p className="mt-0.5 text-xs text-[var(--cf-text-muted)]">
-                Applies live across Codeforces pages and the code editor.
+                {prefs.features.customThemes
+                  ? 'Applies to the problem workspace and code editor.'
+                  : 'Themes turned off — running in Code Editor Only mode.'}
               </p>
             </div>
-            <select
-              value={prefs.editor.theme}
-              onChange={(e) => selectTheme(e.target.value as ThemeId)}
-              className="rounded border border-[var(--cf-border)] bg-[var(--cf-bg-page)] px-3 py-1.5 text-xs text-[var(--cf-text-primary)]"
-            >
-              <option value="sync">Sync with System</option>
-              {THEME_PRESETS.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {THEME_PRESETS.map((t) => {
-              const active = prefs.editor.theme === t.id;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => selectTheme(t.id)}
-                  className={`flex items-center justify-between rounded border px-2.5 py-2 text-left text-xs transition ${
-                    active
-                      ? 'border-[var(--cf-accent)] bg-[var(--cf-bg-muted)] font-semibold'
-                      : 'border-[var(--cf-border)] bg-[var(--cf-bg-page)] hover:bg-[var(--cf-bg-hover)]'
-                  }`}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => toggleFeature('customThemes')}
+                className={`rounded px-3 py-1.5 text-xs font-medium ${
+                  prefs.features.customThemes
+                    ? 'bg-[var(--cf-danger-bg)] text-[var(--cf-danger)] hover:opacity-90'
+                    : 'bg-[var(--cf-accent)] text-[var(--cf-accent-text)] hover:opacity-90'
+                }`}
+              >
+                {prefs.features.customThemes ? 'Turn Off Themes' : 'Turn On Themes'}
+              </button>
+              {prefs.features.customThemes && (
+                <select
+                  value={prefs.editor.theme}
+                  onChange={(e) => selectTheme(e.target.value as ThemeId)}
+                  className="rounded border border-[var(--cf-border)] bg-[var(--cf-bg-page)] px-3 py-1.5 text-xs text-[var(--cf-text-primary)]"
                 >
-                  <span className="truncate">{t.name}</span>
-                  <span
-                    className="ml-1.5 h-3 w-3 shrink-0 rounded-full border border-black/20"
-                    style={{ backgroundColor: t.colors.accent }}
-                  />
-                </button>
-              );
-            })}
+                  <option value="sync">Sync with System</option>
+                  {THEME_PRESETS.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
           </div>
+          {prefs.features.customThemes && (
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {THEME_PRESETS.map((t) => {
+                const active = prefs.editor.theme === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => selectTheme(t.id)}
+                    className={`flex items-center justify-between rounded border px-2.5 py-2 text-left text-xs transition ${
+                      active
+                        ? 'border-[var(--cf-accent)] bg-[var(--cf-bg-muted)] font-semibold'
+                        : 'border-[var(--cf-border)] bg-[var(--cf-bg-page)] hover:bg-[var(--cf-bg-hover)]'
+                    }`}
+                  >
+                    <span className="truncate">{t.name}</span>
+                    <span
+                      className="ml-1.5 h-3 w-3 shrink-0 rounded-full border border-black/20"
+                      style={{ backgroundColor: t.colors.accent }}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </section>
 
         <section className={`mb-8 rounded-lg border p-4 ${cardCls}`}>

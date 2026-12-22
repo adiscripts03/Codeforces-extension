@@ -30,7 +30,9 @@ export interface EditorSettings {
   lineNumbers: boolean;
   lineWrapping: boolean;
   bracketMatching: boolean;
+  closeBrackets: boolean;
   autoIndent: boolean;
+  autocompletion: boolean;
 }
 
 export interface ShortcutSettings {

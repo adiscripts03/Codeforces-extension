@@ -16,7 +16,6 @@ import type { ProblemRoute } from '../../parsers/problem';
 import { getDraft, getTemplate, saveDraft } from '../../shared/idb';
 import { PREFERENCES_STORAGE_KEY, sanitizePreferences, savePreferences } from '../../shared/preferences';
 import { CUSTOM_WALLPAPER_KEY, loadCustomWallpaper } from '../../shared/storage';
-import { ThemeSceneLayer } from '../../shared/ThemeSceneLayer';
 import { findBuiltinTemplate, resolveTemplateCursor } from '../../shared/templateUtils';
 import { getCfDarkState, getThemeInlineStyle, hasVisualBackdrop, resolveTheme } from '../../shared/themes';
 import type { AutoLoginResult, CodeDraft, Preferences, RunCodeResult } from '../../shared/types';
@@ -401,10 +400,17 @@ export function WorkspaceApp({
     onSplitRatioChange(saved.workspace.splitRatio);
   };
 
-  const activeTheme = resolveTheme(prefs.editor.theme, sysDark);
-  const backdropActive = hasVisualBackdrop(activeTheme, customWallpaper);
-  const hasHostBgLayer = prefs.features.customThemes;
-  const themeStyle = getThemeInlineStyle(activeTheme, prefs.editor.panelOpacity, customWallpaper);
+  const themesEnabled = prefs.features.customThemes;
+  const activeTheme = themesEnabled
+    ? resolveTheme(prefs.editor.theme, sysDark)
+    : resolveTheme('dark', true);
+  const backdropActive = themesEnabled && hasVisualBackdrop(activeTheme, customWallpaper);
+  const hasHostBgLayer = themesEnabled;
+  const themeStyle = getThemeInlineStyle(
+    activeTheme,
+    themesEnabled ? prefs.editor.panelOpacity : 1,
+    themesEnabled ? customWallpaper : null,
+  );
 
   const ui = {
     root: backdropActive
@@ -430,19 +436,9 @@ export function WorkspaceApp({
   return (
     <div
       ref={rightPaneContainerRef}
-      style={{
-        ...themeStyle,
-        ...(!hasHostBgLayer && activeTheme.pageBgCss ? { background: activeTheme.pageBgCss } : {}),
-      }}
+      style={themeStyle}
       className={`relative flex h-full w-full flex-col overflow-hidden ${backdropActive ? 'gap-2.5' : ''} ${ui.root}`}
     >
-      {!hasHostBgLayer && (
-        <ThemeSceneLayer
-          scene={activeTheme.scene}
-          animations={prefs.editor.themeAnimations}
-          customWallpaper={customWallpaper}
-        />
-      )}
       <div className={`relative z-10 flex min-h-0 flex-1 flex-col ${ui.cardShell}`}>
         {autoLoginBanner && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--cf-danger)] bg-[var(--cf-danger-bg)] px-3 py-1.5 text-[11px] text-[var(--cf-danger)]">

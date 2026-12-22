@@ -102,12 +102,20 @@ export function EditorSettingsModal({
   };
 
   const tabs: Array<{ id: SettingsTab; label: string }> = [
-    { id: 'appearance', label: 'Theme Studio' },
+    ...(preferences.features.customThemes
+      ? [{ id: 'appearance' as const, label: 'Theme Studio' }]
+      : []),
     { id: 'editor', label: 'Editor Settings' },
     { id: 'shortcuts', label: 'Shortcuts' },
     { id: 'ui', label: 'Change Editor UI' },
     { id: 'templates', label: 'Default Code Template' },
   ];
+
+  useEffect(() => {
+    if (!preferences.features.customThemes && tab === 'appearance') {
+      setTab('editor');
+    }
+  }, [preferences.features.customThemes, tab]);
 
   const handleWallpaperUpload = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -249,8 +257,31 @@ export function EditorSettingsModal({
           </nav>
 
           <div className="flex-1 overflow-y-auto p-4 text-xs">
-            {tab === 'appearance' && (
+            {tab === 'appearance' && preferences.features.customThemes && (
               <div className="space-y-5">
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--cf-border)] bg-[var(--cf-bg-page)] px-3 py-2.5">
+                  <div>
+                    <div className="font-semibold text-[var(--cf-text-heading)]">
+                      Themes Enabled
+                    </div>
+                    <div className="text-[11px] text-[var(--cf-text-muted)]">
+                      Turn off themes completely to use only the Code Editor with native Codeforces styling
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdatePreferences({
+                        ...preferences,
+                        features: { ...preferences.features, customThemes: false },
+                      })
+                    }
+                    className="shrink-0 rounded bg-[var(--cf-danger-bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--cf-danger)] hover:opacity-90"
+                  >
+                    Turn Off Themes
+                  </button>
+                </div>
+
                 <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--cf-border)] bg-[var(--cf-bg-page)] px-3 py-2.5">
                   <div>
                     <div className="font-semibold text-[var(--cf-text-heading)]">
@@ -350,7 +381,7 @@ export function EditorSettingsModal({
                     <input
                       type="number"
                       min={12}
-                      max={24}
+                      max={28}
                       value={preferences.editor.fontSizePx}
                       onChange={(e) => updateEditor({ fontSizePx: Number(e.target.value) })}
                       className="w-full rounded border border-[var(--cf-border)] bg-[var(--cf-bg-page)] px-2.5 py-1.5 text-[var(--cf-text-primary)]"
@@ -373,12 +404,38 @@ export function EditorSettingsModal({
 
             {tab === 'editor' && (
               <div className="space-y-3">
+                {!preferences.features.customThemes && (
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--cf-border)] bg-[var(--cf-bg-page)] px-3 py-2.5">
+                    <div>
+                      <div className="font-semibold text-[var(--cf-text-heading)]">
+                        Code Editor Only Mode (Themes Off)
+                      </div>
+                      <div className="text-[11px] text-[var(--cf-text-muted)]">
+                        Theme Studio is turned off. Re-enable anytime to customize themes.
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdatePreferences({
+                          ...preferences,
+                          features: { ...preferences.features, customThemes: true },
+                        })
+                      }
+                      className="shrink-0 rounded bg-[var(--cf-accent)] px-2.5 py-1 text-[11px] font-medium text-[var(--cf-accent-text)] hover:opacity-90"
+                    >
+                      Enable Themes
+                    </button>
+                  </div>
+                )}
                 {(
                   [
                     ['lineNumbers', 'Show line numbers'],
                     ['lineWrapping', 'Soft line wrapping'],
                     ['bracketMatching', 'Bracket matching'],
+                    ['closeBrackets', 'Auto-close brackets & quotes'],
                     ['autoIndent', 'Auto indentation'],
+                    ['autocompletion', 'Autocomplete suggestions'],
                   ] as const
                 ).map(([key, label]) => (
                   <label
@@ -393,6 +450,17 @@ export function EditorSettingsModal({
                     />
                   </label>
                 ))}
+                <div className="flex items-center justify-between rounded border border-[var(--cf-border)] bg-[var(--cf-bg-page)] px-3 py-2">
+                  <span>Tab size</span>
+                  <select
+                    value={preferences.editor.tabSize}
+                    onChange={(e) => updateEditor({ tabSize: Number(e.target.value) as 2 | 4 })}
+                    className="rounded border border-[var(--cf-border)] bg-[var(--cf-bg-surface)] px-2 py-1 text-xs text-[var(--cf-text-primary)]"
+                  >
+                    <option value={2}>2 spaces</option>
+                    <option value={4}>4 spaces</option>
+                  </select>
+                </div>
               </div>
             )}
 

@@ -1,9 +1,10 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import { Compartment, EditorSelection, EditorState, type Extension } from '@codemirror/state';
-import { EditorView, keymap, lineNumbers } from '@codemirror/view';
-import { defaultKeymap, history, historyKeymap, indentMore, redo, undo } from '@codemirror/commands';
+import { EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from '@codemirror/view';
+import { defaultKeymap, history, historyKeymap, indentMore, indentWithTab, redo, undo } from '@codemirror/commands';
 import { HighlightStyle, bracketMatching, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language';
-import { openSearchPanel, searchKeymap } from '@codemirror/search';
+import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete';
+import { highlightSelectionMatches, openSearchPanel, searchKeymap } from '@codemirror/search';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { tags } from '@lezer/highlight';
 import { cpp } from '@codemirror/lang-cpp';
@@ -57,8 +58,29 @@ function buildCodeMirrorTheme(theme: ThemeDefinition, hasBackdrop: boolean): Ext
       )
     : [];
 
+  const selectionMatchStyle = EditorView.theme(
+    {
+      '.cm-selectionMatch': {
+        backgroundColor: theme.isDark
+          ? 'rgba(88, 166, 255, 0.22)'
+          : 'rgba(9, 105, 218, 0.16)',
+        borderRadius: '2px',
+      },
+      '.cm-tooltip.cm-tooltip-autocomplete': {
+        backgroundColor: theme.colors.bgSurface,
+        border: `1px solid ${theme.colors.borderSubtle}`,
+        color: theme.colors.textPrimary,
+      },
+      '.cm-tooltip-autocomplete ul li[aria-selected]': {
+        backgroundColor: theme.colors.bgMuted,
+        color: theme.colors.textHeading,
+      },
+    },
+    { dark: theme.isDark },
+  );
+
   if (theme.id === 'dark') {
-    return [oneDark, glassOverlay];
+    return [oneDark, selectionMatchStyle, glassOverlay];
   }
   const s = theme.syntax;
   const editorTheme = EditorView.theme(
@@ -118,7 +140,7 @@ function buildCodeMirrorTheme(theme: ThemeDefinition, hasBackdrop: boolean): Ext
     { tag: [tags.variableName, tags.propertyName, tags.attributeName], color: s.variable },
   ]);
 
-  return [editorTheme, syntaxHighlighting(highlightStyle), glassOverlay];
+  return [editorTheme, syntaxHighlighting(highlightStyle), selectionMatchStyle, glassOverlay];
 }
 
 function languageExtension(lang: string): Extension {
@@ -180,7 +202,10 @@ export const CodeMirrorPane = forwardRef<CodeMirrorHandle, CodeMirrorPaneProps>(
 
     function buildOptionsExtension(opts: EditorSettings): Extension {
       const exts: Extension[] = [
+        EditorState.tabSize.of(opts.tabSize),
         indentUnit.of(' '.repeat(opts.tabSize)),
+        highlightActiveLine(),
+        highlightSelectionMatches(),
         EditorView.theme({
           '&': {
             fontSize: `${opts.fontSizePx}px`,
@@ -197,10 +222,14 @@ export const CodeMirrorPane = forwardRef<CodeMirrorHandle, CodeMirrorPaneProps>(
           },
         }),
       ];
-      if (opts.lineNumbers) exts.push(lineNumbers());
+      if (opts.lineNumbers) {
+        exts.push(lineNumbers(), highlightActiveLineGutter());
+      }
       if (opts.lineWrapping) exts.push(EditorView.lineWrapping);
       if (opts.bracketMatching) exts.push(bracketMatching());
+      if (opts.closeBrackets) exts.push(closeBrackets());
       if (opts.autoIndent) exts.push(indentOnInput());
+      if (opts.autocompletion) exts.push(autocompletion());
       return exts;
     }
 
@@ -245,6 +274,9 @@ export const CodeMirrorPane = forwardRef<CodeMirrorHandle, CodeMirrorPaneProps>(
             return true;
           },
         },
+        ...closeBracketsKeymap,
+        ...completionKeymap,
+        indentWithTab,
         ...searchKeymap,
         ...historyKeymap,
         ...defaultKeymap,

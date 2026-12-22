@@ -176,7 +176,7 @@ function PopupApp() {
 
   const quickToggles: Array<{ key: keyof FeatureToggles; label: string }> = [
     { key: 'splitScreenEditor', label: 'Split-Screen Code Editor' },
-    { key: 'customThemes', label: 'Custom Themes' },
+    { key: 'customThemes', label: 'Enable Themes (off = Editor only)' },
     { key: 'focusMode', label: 'Focus / Full-Screen Mode' },
   ];
 
@@ -193,11 +193,13 @@ function PopupApp() {
       className="relative w-[360px] min-w-[360px] overflow-hidden p-4 text-xs text-[var(--cf-text-primary)]"
       style={{ width: 360, minWidth: 360 }}
     >
-      <ThemeSceneLayer
-        scene={theme.scene}
-        animations={prefs.editor.themeAnimations}
-        customWallpaper={customWallpaper}
-      />
+      {prefs.features.customThemes && (
+        <ThemeSceneLayer
+          scene={theme.scene}
+          animations={prefs.editor.themeAnimations}
+          customWallpaper={customWallpaper}
+        />
+      )}
       <div className="relative z-10">
         <div className="mb-3 flex items-center justify-between border-b border-[var(--cf-border)] pb-3">
           <div>
@@ -331,22 +333,41 @@ function PopupApp() {
           )}
         </div>
 
-        <div className="mb-3">
-          <label className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-[var(--cf-text-muted)]">
-            Theme Studio
-          </label>
-          <select
-            value={prefs.editor.theme}
-            onChange={(e) => changeTheme(e.target.value as ThemeId)}
-            className="w-full rounded border border-[var(--cf-border)] bg-[var(--cf-bg-surface)] px-2.5 py-1.5 text-xs text-[var(--cf-text-primary)]"
-          >
-            <option value="sync">Sync with System</option>
-            {THEME_PRESETS.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
+        <div className="mb-3 rounded border border-[var(--cf-border)] bg-[var(--cf-bg-surface)] p-3">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--cf-text-muted)]">
+              Theme Studio
+            </span>
+            <button
+              type="button"
+              onClick={() => toggleFeature('customThemes')}
+              className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                prefs.features.customThemes
+                  ? 'bg-[var(--cf-danger-bg)] text-[var(--cf-danger)]'
+                  : 'bg-[var(--cf-accent)] text-[var(--cf-accent-text)]'
+              }`}
+            >
+              {prefs.features.customThemes ? 'Turn Off Themes' : 'Turn On Themes'}
+            </button>
+          </div>
+          {prefs.features.customThemes ? (
+            <select
+              value={prefs.editor.theme}
+              onChange={(e) => changeTheme(e.target.value as ThemeId)}
+              className="w-full rounded border border-[var(--cf-border)] bg-[var(--cf-bg-page)] px-2.5 py-1.5 text-xs text-[var(--cf-text-primary)]"
+            >
+              <option value="sync">Sync with System</option>
+              {THEME_PRESETS.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <p className="text-[11px] text-[var(--cf-text-muted)]">
+              Themes turned off — Code Editor Only mode active.
+            </p>
+          )}
         </div>
 
         <div className="mb-4 space-y-1.5">

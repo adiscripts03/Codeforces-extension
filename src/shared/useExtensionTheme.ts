@@ -12,7 +12,10 @@ export function useExtensionTheme(): {
 } {
   const [prefs, setPrefs] = useState<Preferences>(DEFAULT_PREFERENCES);
   const [customWallpaper, setCustomWallpaper] = useState<string | null>(null);
-  const theme = resolveTheme(prefs.editor.theme, getCfDarkState());
+  const themesEnabled = prefs.features.customThemes;
+  const theme = themesEnabled
+    ? resolveTheme(prefs.editor.theme, getCfDarkState())
+    : resolveTheme('dark', true);
 
   useEffect(() => {
     loadPreferences().then(setPrefs);
@@ -36,8 +39,12 @@ export function useExtensionTheme(): {
   }, []);
 
   useEffect(() => {
-    applyDocumentThemeVars(theme, prefs.editor.panelOpacity, customWallpaper);
-  }, [theme, prefs.editor.panelOpacity, customWallpaper]);
+    applyDocumentThemeVars(
+      theme,
+      themesEnabled ? prefs.editor.panelOpacity : 1,
+      themesEnabled ? customWallpaper : null,
+    );
+  }, [theme, themesEnabled, prefs.editor.panelOpacity, customWallpaper]);
 
-  return { prefs, setPrefs, theme, customWallpaper };
+  return { prefs, setPrefs, theme, customWallpaper: themesEnabled ? customWallpaper : null };
 }

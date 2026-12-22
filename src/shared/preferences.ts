@@ -23,7 +23,9 @@ export const DEFAULT_PREFERENCES: Preferences = {
     lineNumbers: true,
     lineWrapping: false,
     bracketMatching: true,
+    closeBrackets: true,
     autoIndent: true,
+    autocompletion: true,
   },
   shortcuts: {
     run: 'Mod-Enter',
@@ -80,7 +82,9 @@ export function sanitizePreferences(raw: unknown): Preferences {
       lineNumbers: rawEditor.lineNumbers ?? DEFAULT_PREFERENCES.editor.lineNumbers,
       lineWrapping: rawEditor.lineWrapping ?? DEFAULT_PREFERENCES.editor.lineWrapping,
       bracketMatching: rawEditor.bracketMatching ?? DEFAULT_PREFERENCES.editor.bracketMatching,
+      closeBrackets: rawEditor.closeBrackets ?? DEFAULT_PREFERENCES.editor.closeBrackets,
       autoIndent: rawEditor.autoIndent ?? DEFAULT_PREFERENCES.editor.autoIndent,
+      autocompletion: rawEditor.autocompletion ?? DEFAULT_PREFERENCES.editor.autocompletion,
     },
     shortcuts: {
       ...DEFAULT_PREFERENCES.shortcuts,
