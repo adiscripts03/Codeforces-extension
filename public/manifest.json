@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Codeforces Enhanced",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Right-side CodeMirror 6 code editor with Run & Submit, Theme Studio, and encrypted Auto-Login for codeforces.com.",
   "permissions": ["storage"],
   "host_permissions": ["https://codeforces.com/*", "https://godbolt.org/*", "https://wandbox.org/*"],
